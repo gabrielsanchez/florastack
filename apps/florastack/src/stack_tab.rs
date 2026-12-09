@@ -8,7 +8,7 @@
 //! stack still running.
 
 use egui::{Response, RichText};
-use florastack_engine::{Value, json};
+use florastack_engine::{JobId, JobState, Value, json};
 
 use crate::actions::Action;
 use crate::app::{FloraStackApp, Selection};
@@ -145,6 +145,22 @@ fn align_slider(app: &mut FloraStackApp, ui: &mut egui::Ui, key: &str, range: st
     }
 }
 
+/// What can wait for the frames to be checked, with alignment turned off ([`FloraStackApp::as_shot_first`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// The contrast threshold's picture, while its step is open.
+    Threshold,
+    Preview,
+    Stack,
+}
+
+/// What follows an `align.run` that checks the frames, in the order it was asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AfterAlign {
+    pub job: JobId,
+    pub then: Vec<Next>,
+}
+
 /// Draws the Stack tab.
 pub fn show(app: &mut FloraStackApp, ui: &mut egui::Ui) {
     ui.heading(tr("tab-stack"));
@@ -177,7 +193,12 @@ fn workflow(app: &mut FloraStackApp, ui: &mut egui::Ui) {
         ui.label(RichText::new(tr("step-align")).strong());
         ui.horizontal(|ui| {
             let free = !aligning && !stacking;
+            let was_off = app.alignment_off();
             align_toggle(app, ui, &["enabled"], ("align-enabled", "tip-align-enabled", "skipping-alignment"), free);
+            // The threshold step shows the frames as they will be stacked.
+            if app.threshold_step && !was_off && app.alignment_off() {
+                app.measure_threshold();
+            }
             let (label, tip) = if app.alignment_off() { ("stack-check-frames", "tip-check-frames") } else { ("stack-align", "tip-align") };
             if ui.add_enabled(frames > 0 && free, egui::Button::new(tr(label))).on_hover_text(tr(tip)).clicked() {
                 app.perform(&ctx, Action::Align);
@@ -427,7 +448,7 @@ fn threshold_step(app: &mut FloraStackApp, ui: &mut egui::Ui) {
         let depth = app.shell.stack_settings["depth_map"].clone();
         let mode = depth["threshold"].as_str().unwrap_or("auto").to_owned();
         let shown = app.shell.threshold.clone();
-        let measuring = app.shell.running(&["stack.threshold"]);
+        let measuring = app.after_align.is_some() || app.shell.running(&["stack.threshold"]);
         let mut changed = false;
         ui.horizontal(|ui| {
             for (value, label) in [("auto", "threshold-auto"), ("percentile", "threshold-percentile"), ("level", "threshold-level")] {
@@ -460,7 +481,7 @@ fn threshold_step(app: &mut FloraStackApp, ui: &mut egui::Ui) {
             }
         }
         if changed {
-            app.shell.run("stack.threshold", json!({}));
+            app.measure_threshold();
         }
         match (&shown, measuring) {
             (Some(s), false) => {
@@ -476,7 +497,7 @@ fn threshold_step(app: &mut FloraStackApp, ui: &mut egui::Ui) {
                 app.stack_now();
             }
             if ui.button(tr("cancel")).clicked() {
-                app.close_threshold();
+                app.cancel_threshold();
             }
         });
     });
@@ -569,36 +590,60 @@ impl FloraStackApp {
         self.aligned() || (self.alignment_off() && self.shell.frames.iter().any(|f| f.enabled))
     }
 
-    /// Whether Preview and Stack run `align.run` first: alignment is turned off, which makes that run quick, and the
-    /// project holds no run that fits it, such as one made before alignment was turned off (`align.info`'s `stale`).
+    /// Whether Preview, Stack and the threshold's picture run `align.run` first: alignment is turned off, which makes
+    /// that run quick, and the project holds no run that fits it, such as one made before alignment was turned off
+    /// (`align.info`'s `stale`, which is read again only once the change is: the run's own `enabled` tells until then).
     pub fn needs_as_shot_run(&self) -> bool {
-        let fits = self.aligned() && self.shell.alignment["run"]["stale"].as_array().is_some_and(Vec::is_empty);
+        let run = &self.shell.alignment["run"];
+        let fits = self.aligned() && run["settings"]["enabled"] == false && run["stale"].as_array().is_some_and(Vec::is_empty);
         self.alignment_off() && !fits
     }
 
-    /// Runs `align.run` before `then`, which follows once it ends ([`FloraStackApp::after_alignment`]), when
-    /// [`FloraStackApp::needs_as_shot_run`]; whether it did.
-    pub fn as_shot_first(&mut self, then: Action) -> bool {
+    /// Runs `align.run` before `next`, which follows once it ends ([`FloraStackApp::after_alignment`]), when
+    /// [`FloraStackApp::needs_as_shot_run`]; whether it did. What already waits for that run still follows it, in the
+    /// order it was asked for.
+    pub fn as_shot_first(&mut self, next: Next) -> bool {
         if !self.needs_as_shot_run() {
             return false;
         }
-        if !self.shell.running(&["align.run"]) {
-            self.shell.run("align.run", json!({}));
+        // When the run can't start, the engine's message says why, and nothing follows.
+        let Some(job) = self.shell.join_or_start("align.run", json!({})) else { return true };
+        match &mut self.after_align {
+            Some(after) if after.job == job => {
+                if !after.then.contains(&next) {
+                    after.then.push(next);
+                }
+            }
+            after => *after = Some(AfterAlign { job, then: vec![next] }),
         }
-        self.after_align = Some(then);
         true
     }
 
-    /// Does what waited for `align.run` once it has ended, if the frames are then ready to stack; when it failed or was
+    /// Does what waited for an `align.run`, in the order it was asked for, once that run is done; when it failed or was
     /// cancelled, the engine's message says so and nothing follows.
-    pub fn after_alignment(&mut self, ctx: &egui::Context) {
-        if self.after_align.is_none() || self.shell.running(&["align.run"]) {
+    pub fn after_alignment(&mut self) {
+        if self.shell.running(&["align.run"]) {
             return;
         }
-        if let Some(then) = self.after_align.take()
-            && !self.needs_as_shot_run()
-        {
-            self.perform(ctx, then);
+        let Some(AfterAlign { job, then }) = self.after_align.take() else { return };
+        if self.shell.engine().job(job).is_none_or(|j| j.state != JobState::Done) || self.needs_as_shot_run() {
+            return;
+        }
+        for next in &then {
+            match next {
+                // Stacking closes the step, and leaves its picture nothing to show.
+                Next::Threshold if self.threshold_step && !then.contains(&Next::Stack) => self.measure_threshold(),
+                Next::Threshold => {}
+                Next::Preview => self.preview(),
+                Next::Stack => self.stack(),
+            }
+        }
+    }
+
+    /// Asks for the contrast threshold's picture, of the frames as they will be stacked.
+    pub fn measure_threshold(&mut self) {
+        if !self.as_shot_first(Next::Threshold) {
+            self.shell.run("stack.threshold", json!({}));
         }
     }
 
@@ -606,7 +651,7 @@ impl FloraStackApp {
     /// threshold's picture follows instead.
     pub fn preview_if_aligned(&mut self) {
         if self.threshold_step {
-            self.shell.run("stack.threshold", json!({}));
+            self.measure_threshold();
         } else if self.aligned() {
             self.preview();
         }
