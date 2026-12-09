@@ -393,3 +393,29 @@ fn narrow_and_common_framings_are_covered_by_every_frame() {
     let p = to_narrow.apply(10.0, 20.0);
     assert!((p.0 - 10.0).abs() < 1e-9 && (p.1 - 20.0).abs() < 1e-9, "the narrow end's own pixels: {p:?}");
 }
+
+/// A stack used as shot (alignment turned off): every frame at the identity with gain 1, nothing flagged, ordered and
+/// framed like any run, with the whole frame as the canvas whatever the framing.
+#[test]
+fn frames_used_as_shot_are_identities_on_the_whole_frame() {
+    let alignment = StackAlignment::as_shot(5, 2, 640, 480).unwrap();
+    assert_eq!(alignment.frames.len(), 5);
+    for (i, f) in alignment.frames.iter().enumerate() {
+        assert_eq!(f.transform, Affine::IDENTITY);
+        assert!((f.gain - 1.0).abs() < f64::EPSILON && f.white_balance.is_none() && f.flags.is_empty() && f.motion.is_none());
+        assert_eq!(f.status, if i == 2 { Status::Master } else { Status::Aligned });
+    }
+    assert_eq!(narrow_end(&alignment), None, "equal scales tell no narrow end");
+    let settings = AlignSettings { enabled: false, ..AlignSettings::default() };
+    let (rebased, order) = order_stack_on(&alignment, &settings, None).unwrap();
+    assert_eq!((order.start, order.master, rebased.master), (End::First, 0, 0), "processed from the first frame");
+    assert!(rebased.frames.iter().all(|f| f.transform == Affine::IDENTITY));
+    let reversed = AlignSettings { reverse_order: true, ..settings.clone() };
+    let (_, order) = order_stack_on(&alignment, &reversed, Some(3)).unwrap();
+    assert_eq!((order.start, order.master), (End::Last, 3), "a chosen master and the reverse order still apply");
+    for framing in Framing::ALL {
+        let canvas = Canvas::new(framing, &vec![Affine::IDENTITY; 5], 640, 480, order.narrow_frame).unwrap();
+        assert_eq!((canvas.width, canvas.height), (640, 480), "{framing:?}");
+    }
+    assert!(matches!(StackAlignment::as_shot(3, 3, 64, 64), Err(AlignError::Master { master: 3, frames: 3 })));
+}

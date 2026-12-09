@@ -637,7 +637,7 @@ Examples:
 
 **Alignment settings.** The stack's alignment, ordering, framing and focus settings.
 
-Every setting, with the keys the preferences don't set at their defaults: which terms are corrected and their limits, the processing order (`automatic_order`, `reverse_order`), the output's framing (`narrow`, `wide` or `common`) and the out-of-focus threshold (`min_sharp_fraction`).
+Every setting, with the keys the preferences don't set at their defaults: whether the frames are aligned at all (`enabled`), which terms are corrected and their limits, the processing order (`automatic_order`, `reverse_order`), the output's framing (`narrow`, `wide` or `common`) and the out-of-focus threshold (`min_sharp_fraction`).
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
@@ -710,7 +710,7 @@ Example:
 
 **Align frames.** Aligns the enabled frames and orders the stack from its narrow end.
 
-Reads and develops every enabled frame in turn and aligns each to its neighbor, correcting the terms the settings say. Then the end of the stack with the narrower field of view becomes its start, and its frame the master that the others are aligned to (unless `automatic_order` is off, or `reverse_order` on), and every frame's sharp-content fraction is measured: the frames with no in-focus detail are flagged `out-of-focus`, for you to disable with `project.setFramesEnabled`. Frames that aren't enabled lose any alignment they had. The result lists the master, the order and the flagged and rejected frames; `align.info` has every frame's details. `outOfOrder` lists the frames whose magnification doesn't fit their place in the stack, as when the files aren't in the order of focus: `align.sortByScale` puts them in order, and until then narrow framing may keep the field of view of a frame that isn't the narrowest. When only the processing order's settings changed since the last run (`automatic_order`, `reverse_order`), no frame is read: the stored alignment is ordered again. Runs as a job; the alignment is recorded in one undo step when it ends, or not at all when it is cancelled.
+Reads and develops every enabled frame in turn and aligns each to its neighbor, correcting the terms the settings say. Then the end of the stack with the narrower field of view becomes its start, and its frame the master that the others are aligned to (unless `automatic_order` is off, or `reverse_order` on), and every frame's sharp-content fraction is measured: the frames with no in-focus detail are flagged `out-of-focus`, for you to disable with `project.setFramesEnabled`. Frames that aren't enabled lose any alignment they had. The result lists the master, the order and the flagged and rejected frames; `align.info` has every frame's details. `outOfOrder` lists the frames whose magnification doesn't fit their place in the stack, as when the files aren't in the order of focus: `align.sortByScale` puts them in order, and until then narrow framing may keep the field of view of a frame that isn't the narrowest. When only the processing order's settings changed since the last run (`automatic_order`, `reverse_order`), no frame is read: the stored alignment is ordered again. With alignment turned off (`align.set` with `enabled: false`), the frames are used as shot: every frame is read, to check that they all have the same size and to make its preview, but nothing is estimated, flagged or rejected, and every frame's transform is the identity and its gain 1 (the result's `asShot`); the order, the master and the framing apply as for any run. Runs as a job; the alignment is recorded in one undo step when it ends, or not at all when it is cancelled.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
@@ -722,6 +722,7 @@ Result:
 
 | Name | Type | Description |
 |---|---|---|
+| `asShot` | boolean | Whether alignment is turned off (the `enabled` setting), and the frames are used as shot: every transform is the identity and every gain 1. |
 | `defects` | object | The defect mask this run detected and inpainted, when the settings asked for one (`detect_defects`) and the project had none. |
 | `frameOrder` | array of integer | After sorting by scale: the project's frame order now. |
 | `master` | integer | The frame the others are aligned to, which the output is framed on. |
@@ -759,6 +760,7 @@ Parameters:
 | `automatic_order` | boolean | Process the stack from the end with the narrower field of view, found from the scales of its first and last frames: the frames are aligned to that end's frame, and with the default framing every pixel of the output is covered by every frame. Off, the stack is processed from its first frame. Default: `true`. |
 | `brightness` | boolean | Match each frame's brightness to the master's with a gain. Default: `true`. |
 | `detect_defects` | boolean | Before aligning, when the project has no defect mask, detect one from the frames (dust and hot pixels, which stay at the same sensor pixels) and inpaint it in every frame. Off by default: review a detected mask before stacking with it (`defects.rs`). A mask the project has, detected or supplied, is always inpainted. Default: `false`. |
+| `enabled` | boolean | Align the frames. Off, they are used as shot: nothing is estimated or corrected (no shift, scale, rotation, brightness or white balance), no frame is flagged or rejected, and the frames must all have the same size; the processing order, the master, the framing and defect detection still apply. For frames aligned by other software, or shot with a camera and subject that didn't move and a lens that doesn't breathe. On by default. Default: `true`. |
 | `framing` | `"narrow"` \| `"wide"` \| `"common"` | The output's field of view: `narrow` crops to the narrow end's (every frame covers it), `wide` keeps the widest, marking what each frame doesn't cover in its coverage mask, and `common` crops to what every frame covers once aligned. Default: `"narrow"`. |
 | `max_rotation` | number, from 0.0 to 45.0 | The largest rotation relative to the master, in degrees, from 0 to 45. Default: `5.0`. |
 | `max_scale` | number, from 0.0 to 50.0 | The largest change of scale relative to the master, in percent, from 0 to 50. Default: `15.0`. |
@@ -788,6 +790,7 @@ Examples:
 {"framing":"wide"}
 {"brightness":false,"rotation":false}
 {"automatic_order":false,"min_sharp_fraction":0.005,"reverse_order":true}
+{"enabled":false}
 ```
 
 ### `align.setMaster`
@@ -825,7 +828,7 @@ Examples:
 
 **Sort frames by scale.** Puts the enabled frames in the order of their scale, then aligns them in that order.
 
-Repairs a stack shot or imported out of order. Focus breathing, or a rail, changes the magnification steadily with the focus, so the frames' scales give their focus order. A first pass aligns the frames as they are, to measure their scales; the frames are then sorted by scale, in the direction that keeps the stack's present trend, and aligned again in that order, as `align.run` does. Disabled frames keep their places in the list. Fails, changing nothing, when the scales differ too little to sort by. Runs as a job, which reads every frame twice, or once when the project holds an alignment of these frames that still fits it (`align.info` has no `stale`) and has their scales, none rejected; the new order and the alignment are one undo step.
+Repairs a stack shot or imported out of order. Focus breathing, or a rail, changes the magnification steadily with the focus, so the frames' scales give their focus order. A first pass aligns the frames as they are, to measure their scales; the frames are then sorted by scale, in the direction that keeps the stack's present trend, and aligned again in that order, as `align.run` does. Disabled frames keep their places in the list. Fails, changing nothing, when the scales differ too little to sort by, or when alignment is turned off. Runs as a job, which reads every frame twice, or once when the project holds an alignment of these frames that still fits it (`align.info` has no `stale`) and has their scales, none rejected; the new order and the alignment are one undo step.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
@@ -837,6 +840,7 @@ Result:
 
 | Name | Type | Description |
 |---|---|---|
+| `asShot` | boolean | Whether alignment is turned off (the `enabled` setting), and the frames are used as shot: every transform is the identity and every gain 1. |
 | `defects` | object | The defect mask this run detected and inpainted, when the settings asked for one (`detect_defects`) and the project had none. |
 | `frameOrder` | array of integer | After sorting by scale: the project's frame order now. |
 | `master` | integer | The frame the others are aligned to, which the output is framed on. |

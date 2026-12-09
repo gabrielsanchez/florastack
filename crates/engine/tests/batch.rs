@@ -321,3 +321,37 @@ fn another_capture_joins_the_earlier_ones_with_append() {
     assert_eq!(frames, [3, 2], "{ledger}");
     assert!(ledger["captures"][1]["frames"].as_array().unwrap().iter().all(|f| f.as_str().unwrap().starts_with("next-")));
 }
+
+/// Whether the project at `path` holds an alignment run made as shot: alignment off, every transform the identity.
+fn aligned_as_shot(engine: &mut Engine, path: &florastack_engine::Value) -> bool {
+    engine.run("project.open", json!({"path": path})).unwrap();
+    let info = engine.run("align.info", json!({})).unwrap();
+    engine.run("project.close", json!({"discardChanges": true})).unwrap();
+    let frames = info["run"]["frames"].as_array().unwrap();
+    info["run"]["settings"]["enabled"] == false
+        && !frames.is_empty()
+        && frames.iter().all(|f| f["transform"] == json!([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]) && f["gain"] == 1.0)
+}
+
+#[test]
+fn a_preset_with_alignment_off_stacks_batches_and_captures_as_shot() {
+    let dir = common::TempDir::new("batch-as-shot");
+    let preset = dir.path().join("as-shot.toml");
+    std::fs::write(&preset, "[align]\nenabled = false\n").unwrap();
+    let input = dir.path().join("input");
+    common::synthetic_frames(&input, "bee", 80, 64, &common::breathing(3, 0.0, None, 11));
+    let mut engine = Engine::new(common::config(dir.path()));
+    let result = engine.run("batch.run", json!({"input": input, "output": dir.path().join("out"), "preset": preset})).unwrap();
+    assert_eq!(result["failed"], 0, "{result}");
+    assert!(Path::new(result["stacks"][0]["output"].as_str().unwrap()).is_file());
+    assert!(aligned_as_shot(&mut engine, &result["stacks"][0]["project"]), "{result}");
+
+    // A capture extends its run as shot, a frame at a time.
+    let capture = input.join("bee");
+    let output = dir.path().join("captured");
+    let mut params = quick_watch(dir.path(), &capture, &output);
+    params["preset"] = json!(preset);
+    let result = engine.run("watch.run", params).unwrap();
+    assert_eq!((result["failed"].as_u64(), result["stacks"][0]["frames"].as_u64()), (Some(0), Some(3)), "{result}");
+    assert!(aligned_as_shot(&mut engine, &result["stacks"][0]["project"]), "{result}");
+}

@@ -175,13 +175,18 @@ fn workflow(app: &mut FloraStackApp, ui: &mut egui::Ui) {
         }
         ui.end_row();
         ui.label(RichText::new(tr("step-align")).strong());
-        if ui.add_enabled(frames > 0 && !aligning && !stacking, egui::Button::new(tr("stack-align"))).clicked() {
-            app.perform(&ctx, Action::Align);
-        }
+        ui.horizontal(|ui| {
+            let free = !aligning && !stacking;
+            align_toggle(app, ui, &["enabled"], ("align-enabled", "tip-align-enabled", "skipping-alignment"), free);
+            let (label, tip) = if app.alignment_off() { ("stack-check-frames", "tip-check-frames") } else { ("stack-align", "tip-align") };
+            if ui.add_enabled(frames > 0 && free, egui::Button::new(tr(label))).on_hover_text(tr(tip)).clicked() {
+                app.perform(&ctx, Action::Align);
+            }
+        });
         ui.end_row();
         ui.label(RichText::new(tr("step-stack")).strong());
         ui.horizontal(|ui| {
-            let aligned = app.aligned();
+            let aligned = app.stackable();
             if ui.add_enabled(aligned, egui::Button::new(tr("stack-preview"))).on_hover_text(tr("tip-preview")).clicked() {
                 app.perform(&ctx, Action::Preview);
             }
@@ -206,8 +211,24 @@ fn alignment_status(app: &mut FloraStackApp, ui: &mut egui::Ui) {
     let frames = &app.shell.frames;
     let enabled = frames.iter().filter(|f| f.enabled).count();
     let aligned = frames.iter().filter(|f| f.enabled && f.alignment.is_some()).count();
+    let off = app.alignment_off();
     if aligned == 0 {
-        ui.weak(tr("align-none"));
+        ui.weak(tr(if off { "align-off" } else { "align-none" }));
+        return;
+    }
+    let as_shot = app.shell.alignment["run"]["settings"]["enabled"] == false;
+    if off && !app.needs_as_shot_run() {
+        ui.weak(tr_args("align-as-shot", &[("count", aligned.into())]));
+        return;
+    }
+    if off {
+        // Preview and Stack check the frames again first, so nothing needs the user's attention.
+        ui.weak(tr("align-off"));
+        return;
+    }
+    if as_shot {
+        // Alignment was turned on again: the frames have only been checked.
+        ui.colored_label(ui.visuals().warn_fg_color, tr("align-changed"));
         return;
     }
     let flagged = frames.iter().filter(|f| f.enabled && !f.flags.is_empty()).count();
@@ -296,12 +317,14 @@ fn settings(app: &mut FloraStackApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     // Alignment settings can't change while alignment or a stack reads them.
     let free = !app.shell.running(&["align.run", "stack.average", "stack.pyramid", "stack.depthMap", "stack.wavelet", "stack.slabbed"]);
+    // With alignment turned off nothing is estimated, so the terms and their limits don't apply.
+    let estimating = free && !app.alignment_off();
     ui.label(RichText::new(tr("align-terms")).strong());
-    align_toggle(app, ui, &["shift_x", "shift_y"], ("align-shift", "tip-align-shift", "alignment"), free);
-    align_toggle(app, ui, &["scale"], ("align-scale", "tip-align-scale", "alignment"), free);
-    align_toggle(app, ui, &["rotation"], ("align-rotation", "tip-align-rotation", "alignment"), free);
-    align_toggle(app, ui, &["brightness"], ("align-brightness", "tip-align-brightness", "alignment"), free);
-    align_toggle(app, ui, &["white_balance"], ("align-white-balance", "tip-align-white-balance", "alignment"), free);
+    align_toggle(app, ui, &["shift_x", "shift_y"], ("align-shift", "tip-align-shift", "alignment"), estimating);
+    align_toggle(app, ui, &["scale"], ("align-scale", "tip-align-scale", "alignment"), estimating);
+    align_toggle(app, ui, &["rotation"], ("align-rotation", "tip-align-rotation", "alignment"), estimating);
+    align_toggle(app, ui, &["brightness"], ("align-brightness", "tip-align-brightness", "alignment"), estimating);
+    align_toggle(app, ui, &["white_balance"], ("align-white-balance", "tip-align-white-balance", "alignment"), estimating);
     ui.add_space(6.0);
     let framing = app.shell.align_settings["framing"].as_str().unwrap_or("narrow").to_owned();
     let mut picked = None;
@@ -363,17 +386,18 @@ fn advanced(app: &mut FloraStackApp, ui: &mut egui::Ui, free: bool) {
     }
     ui.add_space(4.0);
     ui.label(RichText::new(tr("align-heading")).strong());
-    align_toggle(app, ui, &["refine"], ("align-refine", "tip-align-refine", "refine"), free);
-    align_slider(app, ui, "max_shift", 0.0..=50.0, ("align-max-shift", "tip-align-limits", "limits"), free);
-    align_slider(app, ui, "max_scale", 0.0..=50.0, ("align-max-scale", "tip-align-limits", "limits"), free);
-    align_slider(app, ui, "max_rotation", 0.0..=45.0, ("align-max-rotation", "tip-align-limits", "limits"), free);
-    align_slider(app, ui, "min_score", 0.0..=1.0, ("align-min-score", "tip-align-min-score", "match-score"), free);
-    align_toggle(app, ui, &["reject"], ("align-reject", "tip-align-reject", "reject"), free);
-    align_slider(app, ui, "resolution", 64.0..=16384.0, ("align-resolution", "tip-align-resolution", "resolution"), free);
+    let estimating = free && !app.alignment_off();
+    align_toggle(app, ui, &["refine"], ("align-refine", "tip-align-refine", "refine"), estimating);
+    align_slider(app, ui, "max_shift", 0.0..=50.0, ("align-max-shift", "tip-align-limits", "limits"), estimating);
+    align_slider(app, ui, "max_scale", 0.0..=50.0, ("align-max-scale", "tip-align-limits", "limits"), estimating);
+    align_slider(app, ui, "max_rotation", 0.0..=45.0, ("align-max-rotation", "tip-align-limits", "limits"), estimating);
+    align_slider(app, ui, "min_score", 0.0..=1.0, ("align-min-score", "tip-align-min-score", "match-score"), estimating);
+    align_toggle(app, ui, &["reject"], ("align-reject", "tip-align-reject", "reject"), estimating);
+    align_slider(app, ui, "resolution", 64.0..=16384.0, ("align-resolution", "tip-align-resolution", "resolution"), estimating);
     align_toggle(app, ui, &["automatic_order"], ("align-automatic-order", "tip-align-automatic-order", "order"), free);
     align_toggle(app, ui, &["reverse_order"], ("align-reverse-order", "tip-align-reverse-order", "order"), free);
-    align_slider(app, ui, "min_sharp_fraction", 0.0..=1.0, ("align-min-sharp", "tip-align-min-sharp", "out-of-focus"), free);
-    align_slider(app, ui, "min_motion", 0.1..=100.0, ("align-min-motion", "tip-align-min-motion", "motion"), free);
+    align_slider(app, ui, "min_sharp_fraction", 0.0..=1.0, ("align-min-sharp", "tip-align-min-sharp", "out-of-focus"), estimating);
+    align_slider(app, ui, "min_motion", 0.1..=100.0, ("align-min-motion", "tip-align-min-motion", "motion"), estimating);
     align_toggle(app, ui, &["detect_defects"], ("align-detect-defects", "tip-align-detect-defects", "defects"), free);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -532,6 +556,50 @@ impl FloraStackApp {
     /// Whether the project's frames are aligned: what stacking and previews need.
     pub fn aligned(&self) -> bool {
         self.shell.engine().project().is_some_and(|p| p.alignment.is_some())
+    }
+
+    /// Whether alignment is turned off (the `enabled` setting): the frames are used as shot.
+    pub fn alignment_off(&self) -> bool {
+        self.shell.align_settings["enabled"] == false
+    }
+
+    /// Whether the stack can be previewed and stacked: it is aligned, or alignment is turned off and it has frames,
+    /// since `align.run` then only checks them first.
+    pub fn stackable(&self) -> bool {
+        self.aligned() || (self.alignment_off() && self.shell.frames.iter().any(|f| f.enabled))
+    }
+
+    /// Whether Preview and Stack run `align.run` first: alignment is turned off, which makes that run quick, and the
+    /// project holds no run that fits it, such as one made before alignment was turned off (`align.info`'s `stale`).
+    pub fn needs_as_shot_run(&self) -> bool {
+        let fits = self.aligned() && self.shell.alignment["run"]["stale"].as_array().is_some_and(Vec::is_empty);
+        self.alignment_off() && !fits
+    }
+
+    /// Runs `align.run` before `then`, which follows once it ends ([`FloraStackApp::after_alignment`]), when
+    /// [`FloraStackApp::needs_as_shot_run`]; whether it did.
+    pub fn as_shot_first(&mut self, then: Action) -> bool {
+        if !self.needs_as_shot_run() {
+            return false;
+        }
+        if !self.shell.running(&["align.run"]) {
+            self.shell.run("align.run", json!({}));
+        }
+        self.after_align = Some(then);
+        true
+    }
+
+    /// Does what waited for `align.run` once it has ended, if the frames are then ready to stack; when it failed or was
+    /// cancelled, the engine's message says so and nothing follows.
+    pub fn after_alignment(&mut self, ctx: &egui::Context) {
+        if self.after_align.is_none() || self.shell.running(&["align.run"]) {
+            return;
+        }
+        if let Some(then) = self.after_align.take()
+            && !self.needs_as_shot_run()
+        {
+            self.perform(ctx, then);
+        }
     }
 
     /// Asks for a preview of the current method, when the frames are aligned; while the threshold step is open, the

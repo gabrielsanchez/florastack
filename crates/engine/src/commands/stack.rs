@@ -1293,7 +1293,9 @@ impl StackPlan {
         let project = session.project()?;
         settings.validate()?;
         let Some(stored) = stored_alignment(project)? else {
-            return Err(session.unavailable("the stack isn't aligned: align it first with `align.run`"));
+            return Err(session.unavailable(
+                "the stack isn't aligned: align it first with `align.run`, which only checks the frames and uses them as shot when alignment is turned off (`align.set` with `enabled: false`)",
+            ));
         };
         let canvas = stored.canvas(framing)?;
         // Frames added or enabled since are refused below; the rest is for the result to say.

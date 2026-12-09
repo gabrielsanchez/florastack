@@ -188,12 +188,22 @@ step-frames = 1. Frames: { $count }
 step-align = 2. Align
 step-stack = 3. Stack
 stack-align = Align
+tip-align = Aligns the frames to one another, correcting the terms ticked under Alignment.
+stack-check-frames = Check frames
+tip-check-frames = Reads the frames to check that they all have the same size, and uses them as shot. Preview and Stack do it first on their own.
+align-enabled = Align frames
+tip-align-enabled = Turn it off for frames already aligned by other software, or shot with nothing moving and a lens that doesn't breathe: they are then stacked as shot, which skips the alignment's time and its flags.
 stack-preview = Preview
 stack-run = Stack frames
 stack-show-preview = Show the preview
 tip-preview = Stacks a quarter-size version in a few seconds, to see what the full stack will look like. Changing a setting does it on its own.
 tip-stack = Stacks the aligned frames at full size into a new output, in the background: you can keep changing settings and previewing meanwhile.
 align-none = Not aligned yet.
+align-off = Alignment is off: the frames will be stacked as shot.
+align-as-shot = { $count ->
+    [one] One frame checked, stacked as shot.
+   *[other] { $count } frames checked, stacked as shot.
+}
 align-summary = { $aligned } of { $count } frames aligned, { $flagged } flagged, { $rejected } rejected.
 align-changed = The alignment settings changed since the frames were aligned: align them again.
 align-develop-changed = The develop settings changed since the frames were aligned: align them again.

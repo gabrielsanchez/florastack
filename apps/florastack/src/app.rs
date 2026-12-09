@@ -205,6 +205,9 @@ pub struct FloraStackApp {
     pub film_crop: bool,
     /// Whether the depth map's contrast-threshold step is open, before the stack.
     pub threshold_step: bool,
+    /// What to do once `align.run` ends, which Preview or Stack asked for first: with alignment turned off it only
+    /// checks the frames and uses them as shot ([`FloraStackApp::needs_as_shot_run`]).
+    pub after_align: Option<Action>,
     /// The threshold picture shown last.
     shown_threshold: Option<PathBuf>,
     /// With both methods chosen, the one whose setting changed, which alone needs a new preview; both do when it is
@@ -333,6 +336,7 @@ impl FloraStackApp {
             film: None,
             film_crop: false,
             threshold_step: false,
+            after_align: None,
             shown_threshold: None,
             preview_only: None,
             retouch: crate::retouch_tab::RetouchUi::default(),
@@ -744,6 +748,9 @@ impl FloraStackApp {
     /// Asks for a quarter-scale preview of the method chosen: with both, of the one whose setting changed, or of
     /// each (the engine runs a preview of each method to its end, and shows them compared).
     pub fn preview(&mut self) {
+        if self.as_shot_first(Action::Preview) {
+            return;
+        }
         let only = self.preview_only.take();
         let methods = match self.prefs.method {
             crate::prefs::Method::Both => only.map_or_else(|| vec!["pyramid", "depth-map"], |m| vec![m]),
@@ -767,6 +774,9 @@ impl FloraStackApp {
     /// Stacks by the method chosen: a depth map asks for its contrast threshold first (the step stays open until
     /// Continue, [`FloraStackApp::stack_now`]).
     pub fn stack(&mut self) {
+        if self.as_shot_first(Action::Stack) {
+            return;
+        }
         if self.prefs.method.uses_depth() && !self.threshold_step {
             self.threshold_step = true;
             self.shell.threshold = None;
@@ -920,6 +930,7 @@ impl FloraStackApp {
             self.banners.retain(|b| !matches!(b, Banner::Frames { .. }));
         }
         self.check_frames(project);
+        self.after_alignment(ctx);
         self.found_stacks();
         self.exported();
         self.show_outputs();

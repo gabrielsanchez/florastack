@@ -1,6 +1,7 @@
 //! The Stack tab, headless (`egui_kittest`, through AccessKit): a synthetic stack added, aligned and stacked with the
 //! tab's buttons into an output; the depth map's contrast-threshold step and its Continue; both methods at once and
-//! their outputs compared; settings changed through their controls; and the filmstrip played. Stacking runs on the CPU.
+//! their outputs compared; settings changed through their controls; the filmstrip played; and a stack made as shot,
+//! with alignment turned off. Stacking runs on the CPU.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -154,9 +155,15 @@ fn a_settings_question_mark_opens_its_section_of_the_guide_in_the_app() {
     let (dir, mut harness) = app("help");
     drop_files(&mut harness, &frames(&dir.join("photos")));
     until(&mut harness, "the frames to be listed", |app| app.shell.frames.len() == 4 && !app.shell.stack_settings.is_null());
-    // The first "?" is the method's: its section, from the guide the app carries.
+    // The first "?" is Align frames', in the workflow: its section, from the guide the app carries.
     harness.get_all_by_label("?").next().unwrap().click();
     // A window shows from its second frame, the first measuring it.
+    harness.step();
+    harness.step();
+    assert_eq!(florastack_app::help::shown(&harness.ctx).as_deref(), Some("skipping-alignment"));
+    harness.get_by_label_contains("aligns the frames before they are stacked");
+    // The second is the method's.
+    harness.get_all_by_label("?").nth(1).unwrap().click();
     harness.step();
     harness.step();
     assert_eq!(florastack_app::help::shown(&harness.ctx).as_deref(), Some("method"));
@@ -170,6 +177,39 @@ fn a_settings_question_mark_opens_its_section_of_the_guide_in_the_app() {
     harness.step();
     assert_eq!(florastack_app::help::shown(&harness.ctx).as_deref(), Some("contrast-threshold"));
     harness.get_by_label_contains("follows each pixel's sharpest frame only where that frame stands out clearly");
+    done(dir, harness);
+}
+
+#[test]
+fn with_alignment_off_stack_checks_the_frames_and_stacks_them_as_shot() {
+    let (dir, mut harness) = app("as-shot");
+    drop_files(&mut harness, &frames(&dir.join("photos")));
+    until(&mut harness, "the frames to be listed", |app| app.shell.frames.len() == 4);
+    harness.get_by_label("Align frames").click();
+    until(&mut harness, "alignment off", |app| app.shell.align_settings["enabled"] == false);
+    harness.get_by_label("Check frames");
+    harness.get_by_label_contains("Alignment is off");
+    // The corrections don't apply as shot: their controls are disabled.
+    harness.get_by_label("Rotation").click();
+    harness.step();
+    harness.step();
+    assert_eq!(harness.state().shell.align_settings["rotation"], true);
+    // Stack, with no alignment run yet: the frames are checked first, then stacked.
+    harness.get_by_label("Stack frames").click();
+    until(&mut harness, "the output", |app| app.shell.outputs.len() == 1 && !app.shell.busy());
+    let run = harness.state().shell.alignment["run"].clone();
+    assert_eq!((&run["settings"]["enabled"], &run["stale"]), (&florastack_engine::json!(false), &florastack_engine::json!([])), "{run}");
+    assert!(
+        run["frames"].as_array().unwrap().iter().all(|f| f["transform"] == florastack_engine::json!([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])),
+        "{run}"
+    );
+    harness.get_by_label_contains("4 frames checked, stacked as shot");
+    // Turned on again, the frames need aligning.
+    harness.get_by_label("Align frames").click();
+    until(&mut harness, "alignment on", |app| {
+        app.shell.align_settings["enabled"] == true && app.shell.alignment["run"]["stale"] == florastack_engine::json!(["settings"])
+    });
+    harness.get_by_label_contains("The alignment settings changed");
     done(dir, harness);
 }
 
