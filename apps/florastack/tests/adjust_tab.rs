@@ -281,9 +281,16 @@ fn shown_size(app: &FloraStackApp) -> Option<(usize, usize)> {
 
 /// The app with an output stacked and shown in the Adjust tab.
 fn adjusting(name: &str) -> (std::path::PathBuf, Harness<'static, FloraStackApp>) {
+    adjusting_with(name, frames)
+}
+
+/// [`adjusting`], on the frames `write` writes into a folder.
+fn adjusting_with(name: &str, write: impl Fn(&std::path::Path) -> Vec<std::path::PathBuf>) -> (std::path::PathBuf, Harness<'static, FloraStackApp>) {
     let (dir, mut harness) = app(name);
-    drop_files(&mut harness, &frames(&dir.join("photos")));
-    until(&mut harness, "the frames", |app| app.shell.frames.len() == 4);
+    let files = write(&dir.join("photos"));
+    let count = files.len();
+    drop_files(&mut harness, &files);
+    until(&mut harness, "the frames", move |app| app.shell.frames.len() == count);
     harness.get_by_label("Align").click();
     until(&mut harness, "the alignment", |app| app.aligned() && !app.shell.busy());
     harness.get_by_label("Stack frames").click();
@@ -386,6 +393,145 @@ fn a_ratio_is_kept_while_the_frame_is_dragged() {
     until(&mut harness, "the whole image", |app| geometry(app).is_neutral());
     harness.get_by_label("Done").click();
     until(&mut harness, "left", |app| !app.adjust.cropping && !app.shell.busy());
+    assert!(harness.state().shell.notices.iter().all(|n| !n.error), "{:?}", harness.state().shell.notices);
+    drop(harness);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Two frames of 1500 x 1125 pixels: large enough that a preview with costly adjustments takes the app many frames.
+fn large_frames(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let (w, h) = (1500_u32, 1125_u32);
+    std::fs::create_dir_all(folder).unwrap();
+    (0..2)
+        .map(|focus| {
+            let mut pixels = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let (u, v) = (x / 5, y / 5);
+                    let detail = if x * 2 / w == focus { (x / 2 + y / 2) % 2 * 65 } else { 32 };
+                    let sample = u8::try_from(60 + (u * 7 + v * 13 + (u * v) % 29) % 60 + detail).unwrap();
+                    pixels.extend_from_slice(&[sample, sample.saturating_add(7), sample.saturating_sub(9)]);
+                }
+            }
+            let path = folder.join(format!("large {focus}.png"));
+            let mut encoder = png::Encoder::new(std::fs::File::create(&path).unwrap(), w, h);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+            path
+        })
+        .collect()
+}
+
+/// Until the whole output's picture came, the crop tool drew its frame by the cropped one's place and scale: a corner
+/// dragged inward then made the crop larger.
+#[test]
+fn the_crop_tool_waits_for_the_whole_picture() {
+    let (dir, mut harness) = adjusting_with("adjust-tab-crop-early", large_frames);
+    let id = harness.state().adjust.output.unwrap();
+    let (w, h) = harness.state().shell.engine().adjust().unwrap().size();
+    let crop = [0.25, 0.25, 0.75, 0.75];
+    let set = florastack_engine::json!({ "output": id, "adjustments": {
+        "global": { "clarity": 50.0, "dehaze": 40.0, "texture": 40.0 }, "geometry": { "crop": crop } } });
+    harness.state_mut().shell.run("adjust.set", set);
+    until(&mut harness, "the cropped picture", |app| shown_size(app).is_some_and(|s| s.0 < w * 3 / 4));
+    harness.get_by_label("Crop").click();
+    harness.step();
+    // The cropped picture's corner, dragged a tenth inward and held there until the whole picture is shown.
+    let image = harness.state().adjust.image_rect.unwrap();
+    let corner = image.max - egui::vec2(3.0, 3.0);
+    let inward = corner - image.size() * 0.1;
+    harness.event(Event::PointerMoved(corner));
+    harness.step();
+    harness.event(Event::PointerButton { pos: corner, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    harness.step();
+    for t in [0.25, 0.5, 0.75, 1.0] {
+        harness.event(Event::PointerMoved(corner + (inward - corner) * t));
+        harness.step();
+    }
+    until(&mut harness, "the whole picture", |app| shown_size(app) == Some((w, h)));
+    harness.event(Event::PointerMoved(inward - egui::vec2(1.0, 1.0)));
+    harness.step();
+    harness.event(Event::PointerButton { pos: inward, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    harness.step();
+    assert_eq!(geometry(harness.state()).crop, Some(crop), "no drag began on the picture from before");
+    // On the whole picture, the frame's corner is where the crop's is, and follows the pointer.
+    let image = harness.state().adjust.image_rect.unwrap();
+    let corner = image.min + image.size() * 0.75;
+    drag(&mut harness, corner, corner - image.size() * 0.1, 6);
+    let dragged = geometry(harness.state()).crop.unwrap();
+    for (edge, expected) in dragged.iter().zip([0.25, 0.25, 0.65, 0.65]) {
+        assert!((edge - expected).abs() < 0.02, "{dragged:?}");
+    }
+    assert!(harness.state().shell.notices.iter().all(|n| !n.error), "{:?}", harness.state().shell.notices);
+    drop(harness);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn another_output_is_cropped_freely_whatever_ratio_the_last_one_kept() {
+    let (dir, mut harness) = adjusting("adjust-tab-ratio-kept");
+    let first = harness.state().adjust.output.unwrap();
+    harness.get_by_label("Crop").click();
+    until(&mut harness, "the crop tool", |app| app.adjust.cropping && !app.shell.busy());
+    harness.get_by_label("Ratio").click();
+    harness.run_steps(2);
+    harness.get_by_label("1 : 1").click();
+    until(&mut harness, "a square", |app| geometry(app).crop.is_some() && !app.shell.busy());
+    harness.state_mut().shell.run("stack.pyramid", florastack_engine::json!({}));
+    until(&mut harness, "the second output", |app| app.shell.outputs.len() == 2 && !app.shell.busy());
+    let second = harness.state().shell.outputs.iter().map(|o| o.id).find(|id| *id != first).unwrap();
+    harness.state_mut().shell.run("adjust.open", florastack_engine::json!({ "output": second }));
+    until(&mut harness, "the second output open", |app| app.adjust.output == Some(second) && app.adjust.is_shown() && !app.shell.busy());
+    harness.get_by_label("Crop").click();
+    until(&mut harness, "the crop tool again", |app| app.adjust.cropping && !app.shell.busy());
+    let image = harness.state().adjust.image_rect.unwrap();
+    let side = image.right_center();
+    drag(&mut harness, side, side - egui::vec2(image.width() * 0.1, 0.0), 6);
+    let crop = geometry(harness.state()).crop.unwrap();
+    for (edge, expected) in crop.iter().zip([0.0, 0.0, 0.9, 1.0]) {
+        assert!((edge - expected).abs() < 0.02, "only the right side moves: {crop:?}");
+    }
+    assert!(harness.state().shell.notices.iter().all(|n| !n.error), "{:?}", harness.state().shell.notices);
+    drop(harness);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A straighten drag whose button was let go on another tab kept its start, which the slider's next change went back to.
+#[test]
+fn a_straighten_drag_left_for_another_tab_is_forgotten() {
+    use florastack_app::prefs::Tab;
+    let (dir, mut harness) = adjusting("adjust-tab-straighten-left");
+    let id = harness.state().adjust.output.unwrap();
+    harness.state_mut().shell.run("adjust.crop", florastack_engine::json!({ "output": id, "rect": [0.05, 0.05, 0.95, 0.9] }));
+    until(&mut harness, "the crop", |app| app.adjust.settings.geometry.crop.is_some() && !app.shell.busy());
+    let slider = harness.get_by_role_and_label(egui::accesskit::Role::Slider, "Straighten").rect().center();
+    harness.event(Event::PointerMoved(slider));
+    harness.step();
+    harness.event(Event::PointerButton { pos: slider, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    harness.step();
+    for i in 1..=4 {
+        harness.event(Event::PointerMoved(slider + egui::vec2(4.0 * i as f32, 0.0)));
+        harness.step();
+    }
+    assert!(geometry(harness.state()).angle > 1.0, "the slider was dragged");
+    harness.state_mut().set_tab(Tab::Export);
+    harness.run_steps(2);
+    harness.event(Event::PointerButton { pos: slider, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    harness.run_steps(2);
+    harness.state_mut().set_tab(Tab::Adjust);
+    until(&mut harness, "the tab again", |app| !app.shell.busy());
+    let crop = [0.4, 0.4, 0.6, 0.6];
+    harness.state_mut().shell.run("adjust.crop", florastack_engine::json!({ "output": id, "rect": crop, "angle": 0.0 }));
+    until(&mut harness, "the newer crop", |app| app.adjust.settings.geometry.crop == Some(crop) && !app.shell.busy());
+    harness.get_by_role_and_label(egui::accesskit::Role::Slider, "Straighten").focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    let nudged = geometry(harness.state());
+    assert!(nudged.angle > 0.0, "{nudged:?}");
+    let [left, _, right, _] = nudged.crop.unwrap();
+    assert!(right - left < 0.21, "the newer crop, not the abandoned drag's: {nudged:?}");
     assert!(harness.state().shell.notices.iter().all(|n| !n.error), "{:?}", harness.state().shell.notices);
     drop(harness);
     let _ = std::fs::remove_dir_all(dir);

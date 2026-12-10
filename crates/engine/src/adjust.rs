@@ -220,6 +220,11 @@ impl AdjustView<'_> {
         self.session.layout
     }
 
+    /// The geometry the last preview was rendered with, which may not be the output's any more.
+    pub fn geometry(&self) -> Option<Geometry> {
+        self.session.shown.as_ref().map(|a| a.geometry)
+    }
+
     /// Whether the session has the stack's depth map, which the depth masks need.
     pub fn has_depth(&self) -> bool {
         self.session.renderer.has_depth()

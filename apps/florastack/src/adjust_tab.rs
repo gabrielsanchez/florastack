@@ -142,8 +142,10 @@ pub struct AdjustUi {
     anchor: Vec2,
     fit: bool,
     panning: bool,
-    /// How the last preview shows the output (turned and cropped), and how the view wants it shown.
+    /// How the last preview shows the output (turned and cropped) and the geometry it was rendered with, and how the
+    /// view wants it shown.
     layout: Option<Layout>,
+    rendered: Geometry,
     target_layout: Option<Layout>,
     /// The crop tool: the whole output is shown, with the crop's frame to drag; the ratio it keeps (in [`RATIOS`]), the
     /// drag of the frame, and the geometry the straighten slider's drag started from.
@@ -200,6 +202,7 @@ impl Default for AdjustUi {
             fit: true,
             panning: false,
             layout: None,
+            rendered: Geometry::default(),
             target_layout: None,
             cropping: false,
             ratio: 0,
@@ -293,7 +296,12 @@ const MAX_PREVIEW_SIDE: f32 = 16384.0;
 
 /// Brings the tab up to date with the engine: the output's adjustments when the project changed, and the previews the
 /// adjust session rendered.
-pub fn sync(app: &mut FloraStackApp) {
+pub fn sync(app: &mut FloraStackApp, ctx: &egui::Context) {
+    // A drag whose widget wasn't shown when the button was let go (another tab, the section folded) ends here: the
+    // next change must not start from it. In the frame that lets go, the widget still finishes it.
+    if ctx.input(|i| !i.pointer.any_down() && !i.pointer.any_released()) {
+        (app.adjust.crop_drag, app.adjust.straightening) = (None, None);
+    }
     let changes = app.shell.adjust.take();
     let engine = app.shell.engine();
     let Some(view) = engine.adjust() else {
@@ -303,12 +311,14 @@ pub fn sync(app: &mut FloraStackApp) {
     };
     let output = view.output().get();
     let (preview, before) = view.previews();
-    let (placement, layout) = (view.placement(), view.layout());
+    let (placement, layout, rendered) = (view.placement(), view.layout(), view.geometry());
     let ui = &mut app.adjust;
     if changes.is_some_and(|c| c.opened) || ui.output != Some(output) {
         (ui.output, ui.preview, ui.zoomed, ui.before, ui.read, ui.selected) = (Some(output), None, None, None, None, None);
         (ui.layout, ui.target_layout) = (None, None);
         ui.stop_cropping();
+        // The ratio and the drag were the other output's.
+        (ui.ratio, ui.straightening) = (0, None);
         ui.fit = true;
         ui.want_preview(false);
     }
@@ -320,7 +330,7 @@ pub fn sync(app: &mut FloraStackApp) {
             }
             ui.refit();
         }
-        ui.layout = layout;
+        (ui.layout, ui.rendered) = (layout, rendered.unwrap_or_default());
         let whole = preview.as_ref().is_some_and(|p| (placement.x, placement.y) == (0, 0) && placement.full == (p.width, p.height));
         if whole {
             (ui.preview, ui.zoomed) = (preview.map(Picture::new), None);
@@ -1223,9 +1233,18 @@ impl OnScreen {
 
 /// The crop tool on the image: the frame, dragged by its corners and sides or whole, with what it leaves out darkened
 /// and lines at its thirds.
+///
+/// The picture held may still be the one from before the tool was opened or the output turned. The frame is drawn only
+/// on one of the whole output, turned as it is now, and dragged only on the very picture the tool shows: on another,
+/// its place and scale would be wrong, and would change under the pointer when the tool's picture comes.
 fn crop(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, image: &OnScreen) {
     let size = image.layout.source();
     let geometry = app.adjust.settings.geometry;
+    let held = app.adjust.rendered;
+    if image.layout != held.layout_uncropped(size.0, size.1) || held.orientation() != geometry.orientation() {
+        app.adjust.crop_drag = None;
+        return;
+    }
     let (w, h) = geometry.turned_size(size.0, size.1);
     // Fractions of the turned output, whose middle is the picture's at any angle.
     #[allow(clippy::cast_precision_loss)] // An image's size.
@@ -1243,6 +1262,10 @@ fn crop(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, image
         near.map(|(handle, _)| *handle).or_else(|| frame.contains(p).then_some(CropHandle::Move))
     };
     draw_crop(&ui.painter().with_clip_rect(image.rect.expand(GRAB).intersect(response.rect)), image.rect, frame, &grips.map(|(_, p)| p));
+    if image.layout != geometry.layout_uncropped(size.0, size.1) {
+        app.adjust.crop_drag = None;
+        return;
+    }
     let pointer = response.interact_pointer_pos().or_else(|| response.hover_pos());
     if let Some(handle) = app.adjust.crop_drag.map(|d| d.handle).or_else(|| pointer.and_then(at)) {
         ui.ctx().set_cursor_icon(match handle {

@@ -248,6 +248,24 @@ fn crops_are_kept_inside_and_dragged_by_their_handles() {
 }
 
 #[test]
+fn a_crop_that_frames_nothing_is_told_from_one_that_reaches_past_the_image() {
+    let meets = |crop: [f64; 4], angle: f64| Geometry { crop: Some(crop), angle, ..Geometry::default() }.crop_meets_image(W, H);
+    assert!(Geometry::default().crop_meets_image(W, H));
+    for crop in [[0.0, 0.0, 1.0, 1.0], [0.9, 0.9, 5.0, 5.0], [-2.0, -2.0, 3.0, 3.0], [-1.0, 0.4, 0.1, 0.6]] {
+        assert!(meets(crop, 0.0), "{crop:?}");
+    }
+    for crop in [[2.0, 2.0, 3.0, 3.0], [-1.0, 0.0, -0.5, 1.0], [0.0, -3.0, 1.0, -2.0], [1.0, 0.0, 2.0, 1.0]] {
+        assert!(!meets(crop, 0.0), "{crop:?}");
+    }
+    // Straightened, the image reaches past its own sides: a little above the top, not two heights.
+    assert!(!meets([0.4, -0.3, 0.6, -0.1], 0.0) && meets([0.4, -0.3, 0.6, -0.1], 30.0));
+    assert!(!meets([0.4, -3.0, 0.6, -2.0], 30.0));
+    // Fractions are the turned image's: upright, the same height is a smaller part of it.
+    let upright = Geometry { turns: 1, angle: 30.0, crop: Some([0.4, -0.3, 0.6, -0.1]), ..Geometry::default() };
+    assert!(!upright.crop_meets_image(W, H));
+}
+
+#[test]
 fn hostile_settings_are_refused() {
     let bad = [
         Geometry { turns: 4, ..Geometry::default() },

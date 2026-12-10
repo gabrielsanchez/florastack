@@ -577,6 +577,31 @@ fn turned_mirrored_and_cropped_files_hold_the_plain_files_pixels() {
 }
 
 #[test]
+fn a_crop_wholly_outside_the_output_is_refused_and_changes_nothing() {
+    let dir = TempDir::new("adjust-crop-outside");
+    let (mut engine, output) = stacked(dir.path());
+    run(&mut engine, "adjust.crop", &json!({"output": output, "rect": [0.25, 0.25, 0.75, 0.75]}).to_string());
+    let geometry = |engine: &mut Engine| run(engine, "adjust.get", &json!({"output": output}).to_string())["adjustments"]["geometry"].clone();
+    let before = geometry(&mut engine);
+    let steps = engine.undo_label().map(str::to_owned);
+    for params in [
+        json!({"output": output, "rect": [2, 2, 3, 3]}),
+        json!({"output": output, "rect": [-1, 0, -0.5, 1]}),
+        json!({"output": output, "rect": [2, 2, 3, 3], "angle": 20}),
+    ] {
+        let e = engine.dispatch("adjust.crop", params.clone()).unwrap_err();
+        assert_eq!(e.code(), "params", "{params}: {e}");
+        let reason = std::error::Error::source(&e).map(ToString::to_string).unwrap_or_default();
+        assert!(reason.contains("outside the output"), "{params}: {reason}");
+        assert_eq!(geometry(&mut engine), before, "{params}");
+    }
+    assert_eq!(engine.undo_label().map(str::to_owned), steps);
+    // One that reaches past it is still brought inside.
+    let past = run(&mut engine, "adjust.crop", &json!({"output": output, "rect": [0.5, 0.5, 1.5, 1.5]}).to_string());
+    assert_eq!((past["width"].as_u64(), past["height"].as_u64()), (Some(80), Some(60)), "{past}");
+}
+
+#[test]
 fn the_canvas_listed_follows_the_crop() {
     let dir = TempDir::new("adjust-shown-canvas");
     let (mut engine, output) = stacked(dir.path());

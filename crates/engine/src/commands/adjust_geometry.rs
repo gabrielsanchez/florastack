@@ -39,7 +39,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
                 .help(
                     "`rect` keeps the part between its left, top, right and bottom edges, fractions of the width and height \
                      of the output as `adjust.rotate` and `adjust.mirror` turned it; a part that reaches past the output is \
-                     moved and shrunk inside it. `aspect` keeps the largest part with sides in that ratio (width, height), and \
+                     moved and shrunk inside it, and one wholly outside it is refused. `aspect` keeps the largest part with sides in that ratio (width, height), and \
                      `whole` everything. `angle` straightens: it turns the output about its center, in degrees clockwise, \
                      the crop shrinking where it would show empty corners; the edges of `rect` are then level in the \
                      straightened output. Only straightening resamples pixels, once. Exports, depth and confidence maps and \
@@ -138,11 +138,15 @@ struct Placed {
 }
 
 /// Changes output `id`'s geometry, given the size it was stacked at, as one undo step.
-fn place(session: &mut Session, id: OutputId, to: impl FnOnce(Geometry, (usize, usize)) -> Geometry) -> Result<Placed, CommandError> {
+fn place(
+    session: &mut Session,
+    id: OutputId,
+    to: impl FnOnce(Geometry, (usize, usize)) -> Result<Geometry, CommandError>,
+) -> Result<Placed, CommandError> {
     let size = super::output::stacked_size(session, find(session, id)?)?;
     let mut layout = None;
     let adjustments = change(session, id, |a| {
-        a.geometry = to(a.geometry, size);
+        a.geometry = to(a.geometry, size)?;
         layout = Some(a.geometry.layout(size.0, size.1));
         Ok(())
     })?;
@@ -156,21 +160,27 @@ fn kept(g: Geometry, (w, h): (usize, usize)) -> Geometry {
 }
 
 fn rotate(session: &mut Session, p: RotateParams) -> Result<Placed, CommandError> {
-    place(session, p.output, |g, size| kept(g, size).turn(p.quarter_turns))
+    place(session, p.output, |g, size| Ok(kept(g, size).turn(p.quarter_turns)))
 }
 
 fn mirror(session: &mut Session, p: MirrorParams) -> Result<Placed, CommandError> {
-    place(session, p.output, |g, size| kept(g, size).flip(p.direction))
+    place(session, p.output, |g, size| Ok(kept(g, size).flip(p.direction)))
 }
 
 fn crop(session: &mut Session, p: CropParams) -> Result<Placed, CommandError> {
     place(session, p.output, |g, (w, h)| {
         let angled = Geometry { angle: p.angle.unwrap_or(g.angle), ..g };
-        match (p.rect, p.aspect) {
-            (Some(rect), _) => angled.cropped(Some(rect), w, h),
+        Ok(match (p.rect, p.aspect) {
+            (Some(rect), _) => {
+                if !(Geometry { crop: Some(rect), ..angled }).crop_meets_image(w, h) {
+                    let source = Invalid::new("rect", "lies wholly outside the output: its edges are fractions of the output's sides, from 0 to 1");
+                    return Err(CommandError::Invalid { command: "adjust.crop".to_owned(), source });
+                }
+                angled.cropped(Some(rect), w, h)
+            }
             (None, Some([across, down])) => angled.with_aspect(across / down, w, h),
             (None, None) if p.whole => Geometry { crop: None, ..angled },
             (None, None) => g.straightened(angled.angle, w, h),
-        }
+        })
     })
 }

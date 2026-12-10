@@ -931,7 +931,7 @@ impl FloraStackApp {
         if self.shell.poll() {
             ctx.request_repaint();
         }
-        self.sync_tabs();
+        self.sync_tabs(ctx);
         for opened in std::mem::take(&mut self.shell.opened) {
             if self.temporary.as_ref().is_none_or(|t| !opened.starts_with(t)) {
                 self.prefs.remember(&opened);
@@ -1052,9 +1052,9 @@ impl FloraStackApp {
     }
 
     /// Brings the Retouch and Adjust tabs up to date with the engine's sessions.
-    fn sync_tabs(&mut self) {
+    fn sync_tabs(&mut self, ctx: &egui::Context) {
         crate::retouch_tab::sync(self);
-        crate::adjust_tab::sync(self);
+        crate::adjust_tab::sync(self, ctx);
     }
 
     /// Shows the output a stack just made; the output that `output.render` just rendered, when it is still the one

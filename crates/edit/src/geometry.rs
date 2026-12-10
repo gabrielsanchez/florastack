@@ -220,6 +220,17 @@ impl Geometry {
         edges(self.frame(width, height).rect)
     }
 
+    /// Whether the crop shows any of an image of `width` x `height`: whether it meets the upright box around the
+    /// straightened image. One that doesn't frames nothing, and can't be moved inside it meaningfully.
+    pub fn crop_meets_image(&self, width: usize, height: usize) -> bool {
+        let Some([left, top, right, bottom]) = self.crop else { return true };
+        let (w, h) = self.sides(width, height);
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        // Half the box's sides, as fractions of the turned image's.
+        let (across, down) = ((w * cos.abs() + h * sin.abs()) / (2.0 * w), (w * sin.abs() + h * cos.abs()) / (2.0 * h));
+        left < 0.5 + across && right > 0.5 - across && top < 0.5 + down && bottom > 0.5 - down
+    }
+
     /// The turned image's sides.
     fn sides(&self, width: usize, height: usize) -> (f64, f64) {
         let (w, h) = self.turned_size(width.max(1), height.max(1));

@@ -79,6 +79,7 @@ fn hostile_values_are_refused_with_what_is_wrong() {
         ("adjust.crop", json!({"output":fixture.output,"rect":[0.8,0.1,0.2,0.9]})),
         ("adjust.crop", json!({"output":fixture.output,"rect":[0.1,0.1,1e300,0.9]})),
         ("adjust.crop", json!({"output":fixture.output,"rect":[0.5,0.5,0.5,0.5]})),
+        ("adjust.crop", json!({"output":fixture.output,"rect":[2.0,2.0,3.0,3.0]})),
         ("adjust.crop", json!({"output":fixture.output,"rect":[0.1,0.1,0.9,0.9],"aspect":[1,1]})),
         ("adjust.crop", json!({"output":fixture.output,"aspect":[1,0]})),
         ("adjust.crop", json!({"output":fixture.output,"aspect":[1e300,1]})),

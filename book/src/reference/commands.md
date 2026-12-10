@@ -115,7 +115,7 @@ Example:
 
 **Crop and straighten.** Crops an output, or straightens it by an angle, in one undo step.
 
-`rect` keeps the part between its left, top, right and bottom edges, fractions of the width and height of the output as `adjust.rotate` and `adjust.mirror` turned it; a part that reaches past the output is moved and shrunk inside it. `aspect` keeps the largest part with sides in that ratio (width, height), and `whole` everything. `angle` straightens: it turns the output about its center, in degrees clockwise, the crop shrinking where it would show empty corners; the edges of `rect` are then level in the straightened output. Only straightening resamples pixels, once. Exports, depth and confidence maps and aligned frames are written cropped alike. What is left out stays as it was.
+`rect` keeps the part between its left, top, right and bottom edges, fractions of the width and height of the output as `adjust.rotate` and `adjust.mirror` turned it; a part that reaches past the output is moved and shrunk inside it, and one wholly outside it is refused. `aspect` keeps the largest part with sides in that ratio (width, height), and `whole` everything. `angle` straightens: it turns the output about its center, in degrees clockwise, the crop shrinking where it would show empty corners; the edges of `rect` are then level in the straightened output. Only straightening resamples pixels, once. Exports, depth and confidence maps and aligned frames are written cropped alike. What is left out stays as it was.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
