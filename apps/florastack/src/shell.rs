@@ -45,13 +45,14 @@ pub struct OutputRow {
     /// rendered (`output.render`), again when the fingerprint changes.
     pub edits: u64,
     pub edited: bool,
-    /// The canvas it was stacked on (`output.list`'s), when known: two outputs compared are lined up by it.
+    /// The canvas it was stacked on (`output.list`'s), when known, and that canvas turned and cropped as the output is
+    /// shown: two outputs compared are lined up by it.
     pub canvas: Option<crate::viewer::Canvas>,
+    pub shown_canvas: Option<crate::viewer::Canvas>,
 }
 
-/// The canvas of an output as `output.list` gives it.
-fn canvas_of(listed: &Value) -> Option<crate::viewer::Canvas> {
-    let canvas = &listed["canvas"];
+/// A canvas as `output.list` gives it.
+fn canvas_of(canvas: &Value) -> Option<crate::viewer::Canvas> {
     let size = |key: &str| canvas[key].as_u64().and_then(|v| usize::try_from(v).ok());
     let to_master: [[f64; 3]; 2] = serde_json::from_value(canvas["toMaster"].clone()).ok()?;
     Some(crate::viewer::Canvas { size: [size("width")?, size("height")?], to_master })
@@ -443,7 +444,8 @@ impl Shell {
             return;
         };
         let root = self.engine.project_path().map(std::path::Path::to_path_buf).unwrap_or_default();
-        let canvas = |id: u64| listed["outputs"].as_array().and_then(|o| o.iter().find(|o| o["id"] == id)).and_then(canvas_of);
+        let canvas =
+            |id: u64, which: &str| listed["outputs"].as_array().and_then(|o| o.iter().find(|o| o["id"] == id)).and_then(|o| canvas_of(&o[which]));
         self.outputs = project
             .outputs
             .iter()
@@ -455,7 +457,8 @@ impl Shell {
                 parameters: o.parameters.clone(),
                 edits: fingerprint(&(&o.retouch, &o.adjustments)),
                 edited: o.adjustments.is_some() || o.retouch.iter().any(|l| l.visible && !l.strokes.is_empty()),
-                canvas: canvas(o.id().get()),
+                canvas: canvas(o.id().get(), "canvas"),
+                shown_canvas: canvas(o.id().get(), "shownCanvas"),
             })
             .collect();
         self.stack_settings = self.engine.run("stack.get", json!({})).map_or(Value::Null, |v| v["settings"].clone());

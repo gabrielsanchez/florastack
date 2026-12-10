@@ -868,7 +868,7 @@ impl FloraStackApp {
         let (center, shown) = self.viewer.view_center()?;
         let run = &self.shell.alignment["run"];
         let canvas = match &self.selection {
-            Selection::Output(id) | Selection::Compare(id, _) => self.shell.outputs.iter().find(|o| o.id == *id)?.canvas?,
+            Selection::Output(id) | Selection::Compare(id, _) => self.shell.outputs.iter().find(|o| o.id == *id)?.shown_canvas?,
             // The preview is the canvas of the framing set, reduced.
             Selection::Preview => self.framing_canvas()?,
             // A frame's pixels go to the master's by the inverse of its alignment.
@@ -1039,7 +1039,7 @@ impl FloraStackApp {
         let output = |id: u64| self.shell.outputs.iter().find(|o| o.id == id);
         let name = |id: u64| output(id).map(|o| o.name.clone()).unwrap_or_default();
         let (labels, canvases) = match &self.selection {
-            Selection::Compare(a, b) => ([name(*a), name(*b)], output(*a).and_then(|o| o.canvas).zip(output(*b).and_then(|o| o.canvas))),
+            Selection::Compare(a, b) => ([name(*a), name(*b)], output(*a).and_then(|o| o.shown_canvas).zip(output(*b).and_then(|o| o.shown_canvas))),
             // The previews of the two methods share the canvas, at the same size.
             Selection::Preview => ([tr("method-pyramid"), tr("method-depth-map")], None),
             _ => return,
@@ -1075,6 +1075,11 @@ impl FloraStackApp {
                 self.rendering_second = None;
                 self.pair_loader.request(Request::file(path, Some(self.viewer.max_side())));
             }
+        }
+        // The Adjust tab previews its output itself, and hides the viewer: rendering the file's pixels at each change
+        // would be for nothing, and keeping them in the project ends the undo step of the drag it happens in.
+        if self.prefs.tab == crate::prefs::Tab::Adjust {
+            return;
         }
         // The output shown, or either output compared, rendered again when its strokes or adjustments changed.
         let changed = self.shown_edits.iter().any(|(id, edits)| self.shell.outputs.iter().find(|o| o.id == *id).is_some_and(|o| o.edits != *edits));
@@ -1139,13 +1144,17 @@ impl FloraStackApp {
                     self.perform(ctx, action);
                 }
             }
-            // Escape leaves the filmstrip, then the threshold step.
+            let adjusting = self.prefs.tab == crate::prefs::Tab::Adjust;
+            // Escape leaves the filmstrip, then the crop tool, then the threshold step; Enter the crop tool too.
             if !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 if self.film.is_some() {
                     self.film = None;
-                } else {
+                } else if !(adjusting && self.adjust.stop_cropping()) {
                     self.cancel_threshold();
                 }
+            }
+            if !typing && adjusting && self.adjust.cropping && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+                self.adjust.stop_cropping();
             }
         }
         let (dropped, pasted) = ctx.input(|i| {

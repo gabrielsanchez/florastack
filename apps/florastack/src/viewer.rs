@@ -117,9 +117,13 @@ pub struct Canvas {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PairMap(pub [[f64; 3]; 2]);
 
+/// The most two images compared may be turned against each other, in degrees, and still be lined up.
+const MAX_TURN: f64 = 2.0;
+
 impl PairMap {
     /// The map between an image of `first` shown at `first_shown` pixels and one of `second` at `second_shown`; `None`
-    /// when a size is 0 or the second canvas's map can't be inverted.
+    /// when a size is 0 or the second canvas's map can't be inverted, or when one image is mirrored against the other or
+    /// turned by more than [`MAX_TURN`]: a view moves and zooms the second image, and can't turn it.
     pub fn between(first: &Canvas, first_shown: [usize; 2], second: &Canvas, second_shown: [usize; 2]) -> Option<PairMap> {
         let ratio = |canvas: usize, shown: usize| (canvas > 0 && shown > 0).then(|| canvas as f64 / shown as f64);
         // From the first image's pixel edges to its canvas's pixel centers.
@@ -129,7 +133,9 @@ impl PairMap {
         let (lx, ly) = (ratio(second_shown[0], second.size[0])?, ratio(second_shown[1], second.size[1])?);
         let to_second = [[lx, 0.0, 0.5 * lx], [0.0, ly, 0.5 * ly]];
         let m = then(&then(&then(&to_first, &first.to_master), &inverse(&second.to_master)?), &to_second);
-        m.iter().flatten().all(|v| v.is_finite()).then_some(PairMap(m))
+        let [[a, b, _], [d, e, _]] = m;
+        let upright = a * e - b * d > 0.0 && (d - b).atan2(a + e).abs() <= MAX_TURN.to_radians();
+        (upright && m.iter().flatten().all(|v| v.is_finite())).then_some(PairMap(m))
     }
 
     /// The second image's zoom and center for the first's `zoom` and `center`.
@@ -1460,6 +1466,14 @@ pub(crate) mod tests {
         let flat = Canvas { size: [10, 10], to_master: [[0.0; 3], [0.0; 3]] };
         assert!(PairMap::between(&first, [100, 80], &flat, [10, 10]).is_none());
         assert!(PairMap::between(&first, [0, 80], &second, [120, 100]).is_none());
+        // Nor does one turned a quarter, or mirrored; one turned a degree still lines up.
+        let turned = Canvas { size: [80, 100], to_master: [[0.0, 1.0, 0.0], [-1.0, 0.0, 79.0]] };
+        assert!(PairMap::between(&first, [100, 80], &turned, [80, 100]).is_none());
+        let mirrored = Canvas { size: [100, 80], to_master: [[-1.0, 0.0, 99.0], [0.0, 1.0, 0.0]] };
+        assert!(PairMap::between(&first, [100, 80], &mirrored, [100, 80]).is_none());
+        let (s, c) = 1.0f64.to_radians().sin_cos();
+        let slight = Canvas { size: [100, 80], to_master: [[c, -s, 0.0], [s, c, 0.0]] };
+        assert!(PairMap::between(&first, [100, 80], &slight, [100, 80]).is_some());
         // A point of an image, in the master frame: the second canvas's middle, shown at half size.
         assert_eq!(second.to_master_point([60, 50], Vec2::new(30.0, 25.0)), Some([49.5, 39.5]));
         assert_eq!(second.to_master_point([0, 50], Vec2::new(30.0, 25.0)), None);
