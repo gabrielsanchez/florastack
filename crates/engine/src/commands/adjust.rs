@@ -763,7 +763,7 @@ fn preview(session: &Session, p: PreviewParams) -> Result<JobPlan<Previewed>, Co
     let window = p.window.map(|w| florastack_edit::Window { x: w.x, y: w.y, width: w.width, height: w.height });
     // On the GPU unless the preference is the CPU: a preview needn't be the same on every machine.
     let gpu = session.compute().device != crate::compute::Device::Cpu;
-    let request = Request { size, draft: p.draft, overlay: p.overlay, window, gpu };
+    let request = Request { size, draft: p.draft, overlay: p.overlay, window, uncropped: false, gpu };
     let with_before = p.before;
     let job = JobPlan::new(move |ctx| {
         let reread = match reading {
@@ -783,7 +783,7 @@ fn preview(session: &Session, p: PreviewParams) -> Result<JobPlan<Previewed>, Co
         let display = shown(&adjustments, &request)?;
         ctx.checkpoint()?;
         let before = if with_before { Some(Arc::new(shown(&Adjustments::default(), &Request { overlay: None, ..request })?)) } else { None };
-        let full = renderer.output_size(size);
+        let full = renderer.render_size(&adjustments, &request);
         let at = window.map_or((0, 0), |w| {
             let w = w.within(full.0, full.1);
             (w.x, w.y)

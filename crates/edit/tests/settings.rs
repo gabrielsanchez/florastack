@@ -3,7 +3,7 @@
 //! render without a panic.
 
 use florastack_core::{ColorSpace, Image};
-use florastack_edit::{Adjustments, Component, Global, Local, Mask, Op, Renderer, Request, Shape, Size, Stroke};
+use florastack_edit::{Adjustments, Component, Geometry, Global, Local, Mask, Op, Renderer, Request, Shape, Size, Stroke};
 use proptest::prelude::*;
 use serde_json::json;
 
@@ -50,6 +50,7 @@ fn json_round_trips_with_every_shape() {
             adjust: Local { clarity: 30.0, amount: 75.0, ..Local::default() },
             ..Mask::default()
         }],
+        geometry: Geometry { mirror: true, turns: 3, angle: -1.5, crop: Some([0.1, 0.2, 0.75, 1.0]) },
     };
     a.validate().unwrap();
     let value = serde_json::to_value(&a).unwrap();
@@ -172,6 +173,7 @@ fn adjustments() -> impl Strategy<Value = Adjustments> {
                 ..Mask::default()
             })
             .collect(),
+        geometry: Geometry::default(),
     })
 }
 
@@ -185,9 +187,9 @@ proptest! {
         let maps = Image::from_fn(w, h, 1, ColorSpace::LINEAR, |x, _, _| x as f32 / w as f32).unwrap();
         let r = Renderer::new(&image).unwrap().with_depth(&maps).unwrap();
         prop_assume!(a.validate().is_ok());
-        for request in [Request::FULL, Request { size: Size::Fit { width: 16, height: 16 }, draft: true, overlay: Some(1), window: None, gpu: false }] {
+        for request in [Request::FULL, Request { size: Size::Fit { width: 16, height: 16 }, draft: true, overlay: Some(1), window: None, uncropped: false, gpu: false }] {
             let out = r.render(&a, &request).unwrap();
-            let (ew, eh) = r.output_size(request.size);
+            let (ew, eh) = r.render_size(&a, &request);
             prop_assert_eq!((out.width(), out.height()), (ew, eh));
             prop_assert!(out.as_raw().iter().all(|v| v.is_finite()));
         }

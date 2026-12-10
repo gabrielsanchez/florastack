@@ -59,6 +59,8 @@
 //! a frame's report.
 //! Version 10 adds `enabled` to the alignment settings, in the preferences and in the alignment run: whether the frames
 //! are aligned, or used as shot.
+//! Version 11 adds `geometry` to an output's adjustments: how the adjusted output is mirrored, turned, straightened and
+//! cropped.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -71,7 +73,7 @@ use crate::time::Timestamp;
 /// The `format` of every project file.
 pub const FORMAT: &str = "florastack-project";
 /// The format version this build writes, and the newest it reads.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 /// The project file's name in the project folder.
 pub const FILE_NAME: &str = "project.json";
 /// The largest project file. Bulk data (pixels, focus statistics) lives in the cache; a project file this large is
@@ -83,7 +85,7 @@ type Migration = fn(Map<String, Value>) -> Result<Map<String, Value>, MigrationE
 
 /// The migrations, from version `i` to `i + 1`.
 pub const MIGRATIONS: [Migration; VERSION as usize] =
-    [v0::to_v1, v1::to_v2, v2::to_v3, v3_to_v4, v4_to_v5, v5_to_v6, v6_to_v7, v7_to_v8, v8_to_v9, v9_to_v10];
+    [v0::to_v1, v1::to_v2, v2::to_v3, v3_to_v4, v4_to_v5, v5_to_v6, v6_to_v7, v7_to_v8, v8_to_v9, v9_to_v10, v10_to_v11];
 
 /// Version 4 adds optional annotation layers to outputs. Old outputs have no annotations.
 #[allow(clippy::unnecessary_wraps)] // Every migration has the same signature.
@@ -135,6 +137,14 @@ fn v8_to_v9(mut doc: Map<String, Value>) -> Result<Map<String, Value>, Migration
 #[allow(clippy::unnecessary_wraps)] // Every migration has the same signature.
 fn v9_to_v10(mut doc: Map<String, Value>) -> Result<Map<String, Value>, MigrationError> {
     doc.insert("version".into(), Value::from(10));
+    Ok(doc)
+}
+
+/// Version 11 adds `geometry` to an output's adjustments. Old adjustments have none, which reads as the whole output,
+/// upright as it was stacked.
+#[allow(clippy::unnecessary_wraps)] // Every migration has the same signature.
+fn v10_to_v11(mut doc: Map<String, Value>) -> Result<Map<String, Value>, MigrationError> {
+    doc.insert("version".into(), Value::from(11));
     Ok(doc)
 }
 
@@ -524,6 +534,20 @@ mod tests {
         let rail = serde_json::json!({ "rotation": false });
         assert_eq!(Value::Object(p.preferences.group(crate::Group::Align).clone()), rail);
         assert_eq!(p.alignment.unwrap().settings, rail);
+    }
+
+    #[test]
+    fn a_version_10_file_keeps_its_adjustments() {
+        let hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+        let adjustments = serde_json::json!({ "global": { "exposure": 0.5 }, "masks": [] });
+        let v10 = serde_json::json!({ "format": "florastack-project", "version": 10, "name": "Coin", "created": "2026-12-09T00:00:00Z",
+            "modified": "2026-12-09T00:00:00Z", "next_id": 3,
+            "frames": [{ "id": 1, "path": "/a.tif", "size": 1, "hash": hash, "enabled": true }],
+            "outputs": [{ "id": 2, "name": "Output 1", "method": "pyramid", "parameters": {}, "created": "2026-12-09T00:00:00Z",
+                          "inputs": [{ "frame": 1 }], "image": { "path": "cache/output-2.tiff", "size": 1, "hash": hash }, "adjustments": adjustments }] });
+        let decoded = decode(&serde_json::to_vec(&v10).unwrap()).unwrap();
+        assert_eq!(decoded.migrated_from, Some(10));
+        assert_eq!(decoded.project.outputs[0].adjustments, Some(adjustments));
     }
 
     #[test]
