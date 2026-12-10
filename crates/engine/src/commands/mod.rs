@@ -40,6 +40,7 @@
 pub mod adjust;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod adjust_ai;
+pub mod adjust_geometry;
 pub mod align;
 pub mod annotation;
 #[cfg(not(target_arch = "wasm32"))]
@@ -91,6 +92,7 @@ pub(crate) fn all() -> Vec<CommandSpec> {
     all.extend(threshold::specs());
     all.extend(retouch::specs());
     all.extend(adjust::specs());
+    all.extend(adjust_geometry::specs());
     all.extend(export::specs());
     all.extend(annotation::specs());
     all.extend(calibration::specs());

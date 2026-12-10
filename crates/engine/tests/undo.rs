@@ -163,6 +163,9 @@ fn cases(fixture: &common::Fixture, dir: &std::path::Path) -> Vec<Case> {
             ],
             params: format!(r#"{{ "output": {output} }}"#),
         },
+        Case { name: "adjust.rotate", setup: none(), params: format!(r#"{{ "output": {output}, "quarterTurns": -1 }}"#) },
+        Case { name: "adjust.mirror", setup: none(), params: format!(r#"{{ "output": {output}, "direction": "vertical" }}"#) },
+        Case { name: "adjust.crop", setup: none(), params: format!(r#"{{ "output": {output}, "rect": [0.1, 0.2, 0.7, 0.9] }}"#) },
         Case {
             name: "adjust.addMask",
             setup: none(),

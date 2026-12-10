@@ -515,7 +515,7 @@ fn a_zoomed_view_previews_its_window() {
     let placement = view.placement();
     assert_eq!((placement.full, placement.x, placement.y), ((160, 120), 40, 30));
     let (preview, before) = view.previews();
-    let (preview, before) = (preview.unwrap(), before.unwrap());
+    let (preview, before) = (preview.unwrap(), before.unwrap().0);
     assert_eq!((preview.width, preview.height, before.width, before.height), (64, 48, 64, 48), "Before shows the same window");
     // Away from the window's edges, where texture has what it reads, the whole preview's pixels.
     for y in 8..40 {
@@ -529,4 +529,102 @@ fn a_zoomed_view_previews_its_window() {
     // A window past the preview is cut back to it.
     let beyond = run(&mut engine, "adjust.preview", r#"{ "width": 160, "height": 120, "window": { "x": 150, "y": 0, "width": 64, "height": 48 } }"#);
     assert_eq!((beyond["x"].as_u64(), beyond["width"].as_u64()), (Some(150), Some(10)), "{beyond}");
+}
+
+/// The files written as the output is turned, against pixels read straight from the plain file.
+#[test]
+fn turned_mirrored_and_cropped_files_hold_the_plain_files_pixels() {
+    let dir = TempDir::new("adjust-geometry");
+    let (mut engine, output) = stacked(dir.path());
+    let plain = saved(&mut engine, output, &dir.path().join("plain.tif"));
+    let turned = run(&mut engine, "adjust.rotate", &json!({"output": output, "quarterTurns": 1}).to_string());
+    assert_eq!((turned["width"].as_u64(), turned["height"].as_u64()), (Some(120), Some(160)), "{turned}");
+    let file = saved(&mut engine, output, &dir.path().join("turned.tif"));
+    assert_eq!((file.width(), file.height()), (120, 160));
+    for y in 0..160 {
+        for x in 0..120 {
+            assert_eq!(file.pixel(x, y), plain.pixel(y, 119 - x), "clockwise, at ({x}, {y})");
+        }
+    }
+    run(&mut engine, "adjust.mirror", &json!({"output": output, "direction": "horizontal"}).to_string());
+    let file = saved(&mut engine, output, &dir.path().join("mirrored.tif"));
+    assert_eq!(file.pixel(7, 30), plain.pixel(30, 7));
+    // Each is an undo step, and taking both back writes the first file's bytes.
+    run(&mut engine, "edit.undo", "{}");
+    run(&mut engine, "edit.undo", "{}");
+    saved(&mut engine, output, &dir.path().join("undone.tif"));
+    assert_eq!(std::fs::read(dir.path().join("undone.tif")).unwrap(), std::fs::read(dir.path().join("plain.tif")).unwrap());
+
+    // With tones and a mask, a crop is the uncropped file's region, pixel for pixel: they see the whole image.
+    let mask = json!({"components": [{"shape": {"kind": "linear", "start": [0, 0.3], "end": [0, 0.6]}}], "adjust": {"exposure": -1}});
+    run(&mut engine, "adjust.set", &json!({"output": output, "adjustments": {"global": {"exposure": 0.4, "clarity": 30, "dehaze": 25}}}).to_string());
+    run(&mut engine, "adjust.addMask", &json!({"output": output, "mask": mask}).to_string());
+    let whole = saved(&mut engine, output, &dir.path().join("whole.tif"));
+    let cropped = run(&mut engine, "adjust.crop", &json!({"output": output, "rect": [0.25, 0.1, 0.75, 0.8]}).to_string());
+    assert_eq!((cropped["width"].as_u64(), cropped["height"].as_u64()), (Some(80), Some(84)), "{cropped}");
+    let part = saved(&mut engine, output, &dir.path().join("part.tif"));
+    assert_eq!(part, whole.crop(florastack_engine::Rect::new(40, 12, 80, 84)).unwrap());
+    // A ratio, then the whole again, its tones kept.
+    let square = run(&mut engine, "adjust.crop", &json!({"output": output, "aspect": [1, 1]}).to_string());
+    assert_eq!(square["width"], square["height"], "{square}");
+    run(&mut engine, "adjust.crop", &json!({"output": output, "whole": true}).to_string());
+    assert_eq!(saved(&mut engine, output, &dir.path().join("again.tif")), whole);
+    // Straightened: no empty corners, so a smaller image.
+    let angled = run(&mut engine, "adjust.crop", &json!({"output": output, "angle": 5}).to_string());
+    assert!(angled["width"].as_u64().unwrap() < 160 && angled["width"].as_u64().unwrap() > 120, "{angled}");
+    let file = saved(&mut engine, output, &dir.path().join("angled.tif"));
+    assert_eq!((Some(file.width() as u64), Some(file.height() as u64)), (angled["width"].as_u64(), angled["height"].as_u64()));
+}
+
+#[test]
+fn the_canvas_listed_follows_the_crop() {
+    let dir = TempDir::new("adjust-shown-canvas");
+    let (mut engine, output) = stacked(dir.path());
+    let listed = |engine: &mut Engine| run(engine, "output.list", "{}")["outputs"][0].clone();
+    let before = listed(&mut engine);
+    assert_eq!(before["canvas"], before["shownCanvas"], "{before}");
+    run(&mut engine, "adjust.rotate", &json!({"output": output, "quarterTurns": 1}).to_string());
+    run(&mut engine, "adjust.crop", &json!({"output": output, "rect": [0.25, 0.25, 0.75, 1.0]}).to_string());
+    let after = listed(&mut engine);
+    assert_eq!(after["canvas"], before["canvas"], "as stacked, which retouching and masks work on");
+    assert_eq!((after["shownCanvas"]["width"].as_u64(), after["shownCanvas"]["height"].as_u64()), (Some(60), Some(120)), "{after}");
+    // The shown image's first pixel: 30 px across and 40 down the turned output, so (40, 89) of the stacked one.
+    let at = |canvas: &florastack_engine::Value, x: f64, y: f64| {
+        let m: Vec<Vec<f64>> = serde_json::from_value(canvas["toMaster"].clone()).unwrap();
+        [m[0][0] * x + m[0][1] * y + m[0][2], m[1][0] * x + m[1][1] * y + m[1][2]]
+    };
+    let (shown, stacked) = (at(&after["shownCanvas"], 0.0, 0.0), at(&after["canvas"], 40.0, 89.0));
+    assert!((shown[0] - stacked[0]).hypot(shown[1] - stacked[1]) < 1e-6, "{shown:?} against {stacked:?}");
+}
+
+#[test]
+fn previews_show_the_crop_the_whole_image_or_the_output_before() {
+    let dir = TempDir::new("adjust-uncropped");
+    let (mut engine, output) = stacked(dir.path());
+    run(&mut engine, "adjust.open", &json!({"output": output}).to_string());
+    run(&mut engine, "adjust.rotate", &json!({"output": output, "quarterTurns": 1}).to_string());
+    run(&mut engine, "adjust.crop", &json!({"output": output, "rect": [0.25, 0.25, 0.75, 0.75]}).to_string());
+    let shown = run(&mut engine, "adjust.preview", r#"{ "width": 400, "height": 400, "before": true }"#);
+    assert_eq!((shown["width"].as_u64(), shown["height"].as_u64()), (Some(60), Some(80)), "never enlarged: {shown}");
+    let view = engine.adjust().unwrap();
+    assert_eq!(view.size(), (160, 120), "the coordinates masks keep");
+    let layout = view.layout().unwrap();
+    assert_eq!((layout.width(), layout.height()), (60, 80));
+    let (_, before) = view.previews();
+    let (before, placement) = before.unwrap();
+    assert_eq!((before.width, before.height, placement.full), (160, 120, (160, 120)), "Before is the output as stacked");
+    // What the preview shows is what a file holds.
+    let preview = view.preview().unwrap().rgba.clone();
+    let file = saved(&mut engine, output, &dir.path().join("file.tif"));
+    assert_eq!((file.width(), file.height()), (60, 80));
+    for y in (2..80).step_by(13) {
+        for x in (2..60).step_by(11) {
+            let (a, b) = (half_to_f32(preview[(y * 60 + x) * 4 + 1]), file.pixel(x, y).unwrap()[1]);
+            assert!((a - b).abs() < 0.02, "({x}, {y}): {a} against {b}");
+        }
+    }
+    let all = run(&mut engine, "adjust.preview", r#"{ "width": 400, "height": 400, "uncropped": true }"#);
+    assert_eq!((all["width"].as_u64(), all["height"].as_u64()), (Some(120), Some(160)), "turned, not cropped: {all}");
+    let layout = engine.adjust().unwrap().layout().unwrap();
+    assert_eq!((layout.width(), layout.height()), (120, 160));
 }

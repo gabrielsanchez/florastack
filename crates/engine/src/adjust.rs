@@ -17,6 +17,11 @@
 //! the frames' focus measured at a quarter of their size and kept as the output's `focus-depth` map
 //! (`adjust.mapDepth`; an export that needs it and finds none measures it for itself).
 //!
+//! An output is mirrored, turned, straightened and cropped last (the adjustments' `geometry`, florastack-edit's
+//! [`Geometry`] and [`Layout`]). Whatever is written beside an output and lines up with it goes through the same layout:
+//! its maps and its aligned frames. Everything before that, the retouch strokes, the masks and the project's maps, keeps
+//! the coordinates of the output as it was stacked.
+//!
 //! The renderer works in linear Rec. 2020 primaries: an output is converted from its own primaries (its ICC profile's,
 //! or sRGB's without one) and back, keeping its color-space tag, so that an adjusted output is written as the output
 //! is.
@@ -36,6 +41,7 @@ pub use florastack_edit::Click;
 pub use florastack_edit::settings::{MAX_CLICKS, MAX_SAMPLES};
 /// What the apps edit: florastack-edit's settings.
 pub use florastack_edit::{Component, Global, Local, Mask, Op, Selection, Shape, Stroke};
+pub use florastack_edit::{CropHandle, Geometry, Layout, Mirror};
 
 /// An output's adjustments, the defaults when it has none; refused when they don't read or aren't valid.
 pub(crate) fn adjustments(output: &Output) -> Result<Adjustments, CommandError> {
@@ -95,6 +101,10 @@ pub(crate) fn renderer(result: AnyImage) -> Result<(Renderer, Working), CommandE
 /// `result` with `adjustments` applied at full size, as files are written, with the stack's `depth` map when its masks
 /// need it.
 pub(crate) fn apply(result: AnyImage, adjustments: &Adjustments, depth: Option<&Image<f32>>) -> Result<AnyImage, CommandError> {
+    // Turning and cropping alone need no renderer: the samples stay what they are, beyond white too.
+    if adjustments.keeps_tones() {
+        return place(result, &adjustments.geometry);
+    }
     let (renderer, working) = renderer(result)?;
     let renderer = match depth {
         Some(depth) => renderer.with_depth(depth)?,
@@ -103,6 +113,23 @@ pub(crate) fn apply(result: AnyImage, adjustments: &Adjustments, depth: Option<&
     let mut image = renderer.render(adjustments, &Request::FULL)?;
     working.back(&mut image)?;
     Ok(AnyImage::F32(image))
+}
+
+/// `image`, an output as it was stacked or one of its maps, mirrored, turned, straightened and cropped by `geometry`. A
+/// map of one channel takes the nearest values: its measurements aren't blended.
+pub(crate) fn place(image: AnyImage, geometry: &Geometry) -> Result<AnyImage, CommandError> {
+    let layout = geometry.layout(image.width(), image.height());
+    if layout.is_identity() {
+        return Ok(image);
+    }
+    if image.channels() == 1 || geometry.angle == 0.0 {
+        return Ok(match &image {
+            AnyImage::U8(i) => AnyImage::U8(layout.map(i)?),
+            AnyImage::U16(i) => AnyImage::U16(layout.map(i)?),
+            AnyImage::F32(i) => AnyImage::F32(layout.map(i)?),
+        });
+    }
+    Ok(AnyImage::F32(layout.image(&crate::commands::scientific::linear(image)?)?))
 }
 
 /// The output map that keeps the stack's depth map of an output that isn't a depth map.
@@ -121,12 +148,13 @@ pub(crate) struct AdjustSession {
     pub working: Arc<Working>,
     /// What the renderer was made from: the output's image and its visible strokes (`crate::retouch::render_key`).
     pub base: String,
-    /// The last preview rendered, and the adjustments it shows; and the output without them, at the same size, when
-    /// asked for.
+    /// The last preview rendered, and the adjustments it shows; and the output without them, with where it lies in its
+    /// own whole preview, when asked for.
     pub preview: Option<Arc<DisplayImage>>,
-    pub before: Option<Arc<DisplayImage>>,
-    /// Where the previews lie in the whole preview they are part of.
+    pub before: Option<(Arc<DisplayImage>, Placement)>,
+    /// Where the preview lies in the whole preview it is part of, and how it shows the output.
     pub placement: Placement,
+    pub layout: Option<Layout>,
     pub shown: Option<Adjustments>,
     pub changes: AdjustChanges,
 }
@@ -160,7 +188,7 @@ impl AdjustView<'_> {
         self.session.output
     }
 
-    /// The output's size, in pixels.
+    /// The size of the output as it was stacked, in pixels: before it is turned and cropped.
     pub fn size(&self) -> (usize, usize) {
         (self.session.renderer.width(), self.session.renderer.height())
     }
@@ -170,19 +198,26 @@ impl AdjustView<'_> {
         self.session.preview.as_deref()
     }
 
-    /// The output without its adjustments, at the last preview's size, when `adjust.preview` was asked for it.
+    /// The output without its adjustments, in the last preview's view, when `adjust.preview` was asked for it.
     pub fn before(&self) -> Option<&DisplayImage> {
-        self.session.before.as_deref()
+        self.session.before.as_ref().map(|b| b.0.as_ref())
     }
 
-    /// The previews, shared: the last one, and the output without its adjustments.
-    pub fn previews(&self) -> (Option<Arc<DisplayImage>>, Option<Arc<DisplayImage>>) {
+    /// The previews, shared: the last one, and the output without its adjustments with where that lies in its own
+    /// whole preview.
+    #[allow(clippy::type_complexity)] // Two pictures, one with its place.
+    pub fn previews(&self) -> (Option<Arc<DisplayImage>>, Option<(Arc<DisplayImage>, Placement)>) {
         (self.session.preview.clone(), self.session.before.clone())
     }
 
-    /// Where the previews lie in the whole preview they are part of.
+    /// Where the last preview lies in the whole preview it is part of.
     pub fn placement(&self) -> Placement {
         self.session.placement
+    }
+
+    /// How the last preview shows the output: turned and cropped, or uncropped.
+    pub fn layout(&self) -> Option<Layout> {
+        self.session.layout
     }
 
     /// Whether the session has the stack's depth map, which the depth masks need.

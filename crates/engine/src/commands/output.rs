@@ -112,13 +112,17 @@ struct OutputInfo {
     /// (another framing) show the same point where their maps to the master frame meet.
     #[serde(skip_serializing_if = "Option::is_none")]
     canvas: Option<CanvasInfo>,
+    /// The canvas its files and `output.render` show: the one it was stacked on, turned and cropped as its adjustments
+    /// say (the same one when they don't).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shown_canvas: Option<CanvasInfo>,
 }
 
 /// An output's canvas.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct CanvasInfo {
-    /// Its size, in pixels: the output's.
+    /// Its size, in pixels.
     width: usize,
     height: usize,
     /// The affine map from its pixels to the master frame's, `[[a, b, c], [d, e, f]]` (a pixel's center at `(x, y)`
@@ -131,6 +135,14 @@ fn canvas(output: &florastack_project::Output) -> Option<CanvasInfo> {
     let stored = crate::project::stored_alignment(output.source_state.as_deref()?).ok().flatten()?;
     let canvas = stored.canvas(crate::retouch::output_framing(output)).ok()?;
     Some(CanvasInfo { width: canvas.width, height: canvas.height, to_master: canvas.to_master.m })
+}
+
+/// `output`'s canvas as its files show it: turned and cropped.
+fn shown_canvas(output: &florastack_project::Output) -> Option<CanvasInfo> {
+    let CanvasInfo { width, height, to_master } = canvas(output)?;
+    let layout = crate::adjust::adjustments(output).ok()?.geometry.layout(width, height);
+    let to_master = layout.affine().then(&florastack_core::Affine { m: to_master }).m;
+    Some(CanvasInfo { width: layout.width(), height: layout.height(), to_master })
 }
 
 /// The outputs.
@@ -156,6 +168,7 @@ fn list(session: &Session, _: NoParams) -> Result<OutputList, CommandError> {
             preview: o.preview.is_some(),
             layers: o.retouch.iter().map(|l| LayerInfo { id: l.id(), name: l.name.clone(), visible: l.visible, strokes: l.strokes.len() }).collect(),
             canvas: canvas(o),
+            shown_canvas: shown_canvas(o),
         })
         .collect();
     Ok(OutputList { outputs })
@@ -255,6 +268,20 @@ fn render(session: &Session, p: OutputParams) -> Result<JobPlan<Rendered>, Comma
 
 fn find(session: &Session, output: OutputId) -> Result<&florastack_project::Output, CommandError> {
     session.project()?.output(output).ok_or_else(|| CommandError::NotFound { what: output.to_string() })
+}
+
+/// The size `output` was stacked at, in pixels, before it is turned and cropped: as it is open for adjusting, or from
+/// its canvas as it was framed, or else its file's header.
+pub(crate) fn stacked_size(session: &Session, output: &florastack_project::Output) -> Result<(usize, usize), CommandError> {
+    if let Some(open) = session.adjust.as_ref().filter(|a| a.output == output.id()) {
+        return Ok((open.renderer.width(), open.renderer.height()));
+    }
+    if let Some(canvas) = canvas(output) {
+        return Ok((canvas.width, canvas.height));
+    }
+    let bytes = session.cache_dir()?.read(&output.image)?;
+    let info = florastack_codecs::probe(&bytes)?;
+    Ok((info.width, info.height))
 }
 
 fn rename(session: &mut Session, p: RenameParams) -> Result<Renamed, CommandError> {
@@ -463,6 +490,8 @@ pub(crate) struct Pixels {
     adjust: Option<florastack_edit::Adjustments>,
     /// Where the stack's depth map comes from, when the adjustments' masks need it.
     depth: Option<super::adjust::DepthSource>,
+    /// How a map is turned and cropped, as the output is, so that the two line up.
+    placed: Option<florastack_edit::Geometry>,
 }
 
 impl Pixels {
@@ -512,7 +541,7 @@ impl Pixels {
             && image == output.image
             && let Some(result) = cached_result(output)?
         {
-            return Ok(Pixels { image: result.clone(), base: result, retouched: None, adjust: None, depth: None });
+            return Ok(Pixels { image: result.clone(), base: result, retouched: None, adjust: None, depth: None, placed: None });
         }
         // A retouched output is written with its visible strokes: the result open for retouching, the result cached,
         // or the strokes painted again.
@@ -533,14 +562,19 @@ impl Pixels {
             None
         };
         let adjust = if map.is_none() { crate::adjust::to_apply(output)? } else { None };
-        if adjust.is_some() && image != output.image {
+        if adjust.as_ref().is_some_and(|a| !a.keeps_tones()) && image != output.image {
             notes.push("an adjusted output is written as adjusted, brought into [0, 1]: its extended range isn't adjusted".to_owned());
         }
         let depth = match &adjust {
-            Some(a) if a.needs_depth() => Some(super::adjust::DepthSource::of(session, output, "output.save")?),
+            Some(a) if a.needs_depth() && !a.keeps_tones() => Some(super::adjust::DepthSource::of(session, output, "output.save")?),
             _ => None,
         };
-        Ok(Pixels { image, base: output.image.clone(), retouched, adjust, depth })
+        // The result `output.render` keeps is turned and cropped already; every other map is as stacked.
+        let placed = match map {
+            Some(name) if name != RESULT => Some(crate::adjust::adjustments(output)?.geometry),
+            _ => None,
+        };
+        Ok(Pixels { image, base: output.image.clone(), retouched, adjust, depth, placed })
     }
 
     /// Output `id`'s result with its visible strokes and without its adjustments: what adjusting starts from.
@@ -570,6 +604,9 @@ impl Pixels {
                 AnyImage::F32(florastack_retouch::render(&base, &crate::retouch::painted(&usable, &base, &sources))?)
             }
         };
+        if let Some(geometry) = &self.placed {
+            return crate::adjust::place(image, geometry);
+        }
         let Some(adjustments) = &self.adjust else { return Ok(image) };
         let depth = match self.depth {
             Some(source) => {

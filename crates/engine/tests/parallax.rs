@@ -164,6 +164,37 @@ fn stereo_pair_from_a_synthetic_stack_has_the_expected_disparity() {
 }
 
 #[test]
+fn a_cropped_output_s_relief_is_cropped_with_its_depth() {
+    let dir = common::TempDir::new("cropped-relief");
+    let (mut engine, output) = stacked(dir.path());
+    let params = json!({"output":output,"settings":{"confidence":0,"smoothing":0,"meshSide":512}}).to_string();
+    let scene = |engine: &mut Engine| {
+        let preview = common::run(engine, "parallax.preview", &params);
+        florastack_engine::parallax::load_scene(std::path::Path::new(preview["path"].as_str().unwrap())).unwrap()
+    };
+    let whole = scene(&mut engine);
+    common::run(&mut engine, "adjust.rotate", &json!({"output":output,"quarterTurns":1}).to_string());
+    common::run(&mut engine, "adjust.crop", &json!({"output":output,"rect":[0.0,0.0,1.0,0.5]}).to_string());
+    let part = scene(&mut engine);
+    assert_eq!((part.width, part.height), (whole.height, whole.width / 2));
+    // The depth under a texture's pixel is still that pixel's: (x, y) shows the stacked output's (y, h - 1 - x).
+    let depth = |scene: &Scene, x: usize, y: usize| {
+        let (u, v) = (x as f32 / (scene.width - 1) as f32, y as f32 / (scene.height - 1) as f32);
+        scene.vertices.iter().find(|p| (p[3] - u).abs() < 1e-5 && (p[4] - v).abs() < 1e-5).map(|p| p[2])
+    };
+    let mut compared = 0;
+    for y in (0..part.height).step_by(7) {
+        for x in (0..part.width).step_by(5) {
+            if let (Some(a), Some(b)) = (depth(&part, x, y), depth(&whole, y, whole.height - 1 - x)) {
+                assert!((a - b).abs() < 1e-5, "({x}, {y}): {a} against {b}");
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 20, "{compared} points compared");
+}
+
+#[test]
 fn animation_is_a_decodable_loop_with_the_requested_frame_count() {
     let bytes = florastack_engine::parallax::animation(&surface(false), &settings(), 8, 16, &Unmonitored).unwrap();
     let mut decoder = gif::DecodeOptions::new().read_info(std::io::Cursor::new(bytes)).unwrap();

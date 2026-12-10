@@ -243,7 +243,7 @@ pub fn sync(app: &mut FloraStackApp) {
         } else {
             ui.zoomed = preview.map(|p| (Picture::new(p), placement));
         }
-        ui.before = before.map(|b| (Picture::new(b), placement));
+        ui.before = before.map(|(b, placement)| (Picture::new(b), placement));
     }
     if ui.read != Some(app.shell.revision) {
         if let Some(read) =

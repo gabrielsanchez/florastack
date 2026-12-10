@@ -29,7 +29,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             Meta::new("adjust.get", "Adjustments", "An output's adjustments: the whole image's and its masks'.")
                 .help(
                     "Every setting is listed, neutral ones included; `neutral` says whether they change anything. The \
-                     whole image's (`global`) are applied first, then each visible mask's (`masks`) where it selects.",
+                     whole image's (`global`) are applied first, then each visible mask's (`masks`) where it selects; \
+                     last, `geometry` mirrors, turns, straightens and crops the result.",
                 )
                 .requires(Requires::Project)
                 .examples(&[r#"{ "output": 3 }"#]),
@@ -41,7 +42,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
                     "Settings left out take their neutral defaults. Sliders run from -100 to 100 (0 neutral) unless their \
                      description says otherwise: exposure in stops from -5 to 5, sharpening from 0 to 150, noise \
                      reduction from 0 to 100. Masks keep their ids; a new mask's id must be one no mask of the output \
-                     has. Adjustments apply after the output's retouch strokes, to exports too.",
+                     has. `geometry` left out is the whole output, upright as stacked: `adjust.rotate`, \
+                     `adjust.mirror` and `adjust.crop` change it alone. Adjustments apply after the output's retouch \
+                     strokes, to exports too.",
                 )
                 .undoable()
                 .examples(&[
@@ -65,7 +68,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
                      (`center`, `radius_x`, `radius_y`, `angle`, `feather`), `brush` (`strokes`), `luminance` (`low`, \
                      `high`, `low_feather`, `high_feather`), `color` (`samples`, from `adjust.sampleColor`, and \
                      `refine`), and from the stack's focus `subject`, `background` and `depth` (`from`, `to`, \
-                     `feather`). Coordinates are fractions of the output's width and height.",
+                     `feather`). Coordinates are fractions of the output's width and height as stacked, before it is \
+                     turned or cropped.",
                 )
                 .undoable()
                 .examples(&[
@@ -100,7 +104,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
                 .help(
                     "The stroke goes on top of the mask's brush component `component` (an index into its components), or \
                      of its last brush component, or of a new one added when it has none. Its `points` are fractions \
-                     of the output's width and height, its `size` a fraction of its long edge; `erase` takes away what \
+                     of the output's width and height as stacked, its `size` a fraction of its long edge; `erase` takes away what \
                      earlier strokes of the component painted.",
                 )
                 .undoable()
@@ -147,7 +151,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
                      CPU when the GPU can't. When the output's retouch strokes \
                      changed since it was read, it is read again first. `draft` renders quickly while a \
                      slider moves, skipping the most expensive refinements; `overlay` shows a mask's region tinted red; \
-                     `before` also renders the output without its adjustments at the same size, for comparing. \
+                     `before` also renders the output without its adjustments, its crop included, to fit the same view, \
+                     for comparing; `uncropped` shows the whole output turned and straightened, for choosing its crop. \
                      Apps draw the result; the job's result gives its size. Runs beside other jobs; a newer call \
                      replaces one still running.",
                 )
@@ -165,7 +170,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         CommandSpec::query(
             Meta::new("adjust.sampleColor", "Sample color", "The color of the output open for adjusting at a point, for a color-range mask.")
                 .help(
-                    "`x` and `y` are fractions of the output's width and height. The color is in `OkLab`, after the whole \
+                    "`x` and `y` are fractions of the output's width and height as stacked, before it is turned or \
+                     cropped. The color is in `OkLab`, after the whole \
                      image's adjustments, averaged over a few pixels: what a `color` shape's `samples` hold. `null` \
                      outside the image.",
                 )
@@ -189,7 +195,7 @@ impl Params for OutputParams {}
 /// An output's adjustments.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-struct AdjustInfo {
+pub(super) struct AdjustInfo {
     output: OutputId,
     adjustments: Adjustments,
     /// Whether they leave the output as it is.
@@ -197,13 +203,13 @@ struct AdjustInfo {
 }
 
 impl AdjustInfo {
-    fn new(output: OutputId, adjustments: Adjustments) -> AdjustInfo {
+    pub(super) fn new(output: OutputId, adjustments: Adjustments) -> AdjustInfo {
         let neutral = adjustments.is_neutral();
         AdjustInfo { output, adjustments, neutral }
     }
 }
 
-fn find(session: &Session, id: OutputId) -> Result<&florastack_project::Output, CommandError> {
+pub(super) fn find(session: &Session, id: OutputId) -> Result<&florastack_project::Output, CommandError> {
     session.project()?.output(id).ok_or(CommandError::NotFound { what: id.to_string() })
 }
 
@@ -216,7 +222,7 @@ fn store(session: &mut Session, id: OutputId, adjustments: &Adjustments) -> Resu
     Ok(())
 }
 
-fn invalid(e: &florastack_edit::EditError) -> Invalid {
+pub(super) fn invalid(e: &florastack_edit::EditError) -> Invalid {
     match e {
         florastack_edit::EditError::Invalid { reason } => Invalid::new("adjustments", reason.clone()),
         other => Invalid::new("adjustments", other.to_string()),
@@ -281,7 +287,6 @@ struct MaskChanged {
     info: AdjustInfo,
 }
 
-/// The output's adjustments with `change` made to them, checked and stored as one undo step.
 /// Mask `mask` of output `id` with `change` made to it, checked and stored as one undo step.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn change_mask(session: &mut Session, id: OutputId, mask: u32, change_it: impl FnOnce(&mut Mask)) -> Result<(), CommandError> {
@@ -293,7 +298,8 @@ pub(super) fn change_mask(session: &mut Session, id: OutputId, mask: u32, change
     .map(drop)
 }
 
-fn change(
+/// The output's adjustments with `change` made to them, checked and stored as one undo step.
+pub(super) fn change(
     session: &mut Session,
     id: OutputId,
     change: impl FnOnce(&mut Adjustments) -> Result<(), CommandError>,
@@ -652,6 +658,7 @@ fn open(session: &Session, p: OutputParams) -> Result<JobPlan<Opened>, CommandEr
                 preview: None,
                 before: None,
                 placement: Placement::default(),
+                layout: None,
                 shown: None,
                 changes: AdjustChanges { opened: true, ..AdjustChanges::default() },
             });
@@ -692,9 +699,12 @@ struct PreviewParams {
     /// A mask whose region is shown tinted red, by id.
     #[serde(default)]
     overlay: Option<u32>,
-    /// Also renders the output without its adjustments, at the same size, for comparing.
+    /// Also renders the output without its adjustments, uncropped and as stacked, to fit the same view, for comparing.
     #[serde(default)]
     before: bool,
+    /// Shows all of the output, turned and straightened, with the parts its crop leaves out: for choosing the crop.
+    #[serde(default)]
+    uncropped: bool,
     /// Renders only this part of the image that `width` and `height` give, in its pixels: a zoomed view. Spatial
     /// adjustments read around each pixel, so a view asks for a margin around what it shows.
     #[serde(default)]
@@ -763,7 +773,7 @@ fn preview(session: &Session, p: PreviewParams) -> Result<JobPlan<Previewed>, Co
     let window = p.window.map(|w| florastack_edit::Window { x: w.x, y: w.y, width: w.width, height: w.height });
     // On the GPU unless the preference is the CPU: a preview needn't be the same on every machine.
     let gpu = session.compute().device != crate::compute::Device::Cpu;
-    let request = Request { size, draft: p.draft, overlay: p.overlay, window, uncropped: false, gpu };
+    let request = Request { size, draft: p.draft, overlay: p.overlay, window, uncropped: p.uncropped, gpu };
     let with_before = p.before;
     let job = JobPlan::new(move |ctx| {
         let reread = match reading {
@@ -782,15 +792,22 @@ fn preview(session: &Session, p: PreviewParams) -> Result<JobPlan<Previewed>, Co
         };
         let display = shown(&adjustments, &request)?;
         ctx.checkpoint()?;
-        let before = if with_before { Some(Arc::new(shown(&Adjustments::default(), &Request { overlay: None, ..request })?)) } else { None };
-        let full = renderer.render_size(&adjustments, &request);
-        let at = window.map_or((0, 0), |w| {
-            let w = w.within(full.0, full.1);
-            (w.x, w.y)
-        });
-        let placement = Placement { full, x: at.0, y: at.1 };
-        let previewed =
-            Previewed { output: id, width: display.width, height: display.height, x: at.0, y: at.1, full_width: full.0, full_height: full.1 };
+        let placed = |adjustments: &Adjustments| {
+            let full = renderer.render_size(adjustments, &request);
+            let at = window.map(|w| w.within(full.0, full.1));
+            Placement { full, x: at.map_or(0, |w| w.x), y: at.map_or(0, |w| w.y) }
+        };
+        let before = if with_before {
+            let plain = Adjustments::default();
+            let placement = placed(&plain);
+            Some((Arc::new(shown(&plain, &Request { overlay: None, ..request })?), placement))
+        } else {
+            None
+        };
+        let placement = placed(&adjustments);
+        let layout = renderer.layout(&adjustments, request.uncropped);
+        let Placement { full, x, y } = placement;
+        let previewed = Previewed { output: id, width: display.width, height: display.height, x, y, full_width: full.0, full_height: full.1 };
         Ok(commit(move |session: &mut Session| {
             if let Some(open) = session.adjust.as_mut().filter(|s| s.output == id) {
                 if let Some((renderer, working, base)) = reread {
@@ -798,7 +815,7 @@ fn preview(session: &Session, p: PreviewParams) -> Result<JobPlan<Previewed>, Co
                     open.before = None;
                 }
                 open.preview = Some(Arc::new(display));
-                open.placement = placement;
+                (open.placement, open.layout) = (placement, Some(layout));
                 if before.is_some() {
                     open.before = before;
                 }

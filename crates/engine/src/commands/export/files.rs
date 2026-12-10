@@ -127,6 +127,9 @@ pub(super) fn run(session: &Session, p: RunParams) -> Result<JobPlan<Exported>, 
         .map(|f| PathBuf::from(&f.path));
     let frame_count = u32::try_from(frames.len()).unwrap_or(u32::MAX);
     let cache = session.cache_dir()?;
+    // Frames are warped onto the canvas the output was stacked on, then turned and cropped as the output is.
+    let stacked = crate::commands::output::stacked_size(session, &output)?;
+    let layout = crate::adjust::adjustments(&output)?.geometry.layout(stacked.0, stacked.1);
     let depth_ref = output.maps.get(&crate::retouch::map_name("depth-frames")?).cloned();
     let blend_ref = output.maps.get(&crate::retouch::map_name("depth-blend")?).cloned();
     let total = planned.len() + 1;
@@ -151,14 +154,12 @@ pub(super) fn run(session: &Session, p: RunParams) -> Result<JobPlan<Exported>, 
             }
             contributions = Some((weights, size));
         }
-        let mut size = None;
         for (i, file) in planned.into_iter().enumerate() {
             ctx.step(i as u64, total as u64)?;
             // Image files are staged a band of rows at a time (TIFF and DNG), data files from their bytes.
             let (path, what, hash, bytes) = match file {
                 Planned::Image { path, what, pixels, spec, metadata } => {
                     let mut pixels = pixels.read(&cache, &mut warnings)?;
-                    size.get_or_insert((pixels.width(), pixels.height()));
                     if what == "output" {
                         pixels = annotation::render(pixels, &layers, calibration)?;
                     }
@@ -179,8 +180,8 @@ pub(super) fn run(session: &Session, p: RunParams) -> Result<JobPlan<Exported>, 
                 }
                 Planned::Aligned { path, frame } => {
                     let loader = loader.as_mut().ok_or_else(|| scientific::unavailable("missing input reader"))?;
-                    let warped = loader.warp(frame, size.ok_or_else(|| scientific::unavailable("missing output dimensions"))?)?;
-                    let pixels = AnyImage::F32(warped.image);
+                    let warped = loader.warp(frame, stacked)?;
+                    let pixels = AnyImage::F32(if layout.is_identity() { warped.image } else { layout.image(&warped.image)? });
                     let staged = publication.stage_image(&path, &pixels, settings.aligned_spec(), &OutputMetadata::default())?;
                     warnings.extend(staged.warnings.iter().map(|w| format!("{}: {w}", display(&path))));
                     (path, "aligned", staged.hash, staged.bytes)
@@ -189,7 +190,8 @@ pub(super) fn run(session: &Session, p: RunParams) -> Result<JobPlan<Exported>, 
                     let (weights, size) = contributions.as_ref().ok_or_else(|| scientific::unavailable("missing contribution weights"))?;
                     let loader = loader.as_mut().ok_or_else(|| scientific::unavailable("missing input reader"))?;
                     let warped = loader.warp(frame, *size)?;
-                    let map = AnyImage::F32(weights.map(index, &florastack_stack::Patch { image: warped.image, coverage: warped.coverage })?);
+                    let map = weights.map(index, &florastack_stack::Patch { image: warped.image, coverage: warped.coverage })?;
+                    let map = AnyImage::F32(if layout.is_identity() { map } else { layout.map(&map)? });
                     let staged = publication.stage_image(&path, &map, extra_spec(OutputProfile::Untagged), &OutputMetadata::default())?;
                     (path, "contribution", staged.hash, staged.bytes)
                 }

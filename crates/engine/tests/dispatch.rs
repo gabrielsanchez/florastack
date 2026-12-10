@@ -319,6 +319,13 @@ fn every_command_dispatches_from_json() {
     );
     assert_eq!((&stroked["component"], &stroked["strokes"]), (&json!(1), &json!(1)), "a brush component added after the radial one: {stroked}");
     assert_eq!(calls.run("adjust.get", &format!(r#"{{ "output": {target} }}"#))["adjustments"]["masks"].as_array().unwrap().len(), 1);
+    // Turned a quarter, mirrored and cropped: the sizes its files have now.
+    let turned = calls.run("adjust.rotate", &format!(r#"{{ "output": {target}, "quarterTurns": 1 }}"#));
+    assert_eq!((&turned["adjustments"]["geometry"]["turns"], &turned["neutral"]), (&json!(1), &json!(false)), "{turned}");
+    let mirrored = calls.run("adjust.mirror", &format!(r#"{{ "output": {target}, "direction": "horizontal" }}"#));
+    assert_eq!((&mirrored["width"], &mirrored["height"]), (&turned["width"], &turned["height"]), "{mirrored}");
+    let square = calls.run("adjust.crop", &format!(r#"{{ "output": {target}, "aspect": [1, 1] }}"#));
+    assert_eq!(square["width"], square["height"], "{square}");
     let opened = calls.run("adjust.open", &format!(r#"{{ "output": {target} }}"#));
     assert!(opened["width"].as_u64().unwrap() > 0, "{opened}");
     assert_eq!(calls.run("adjust.mapDepth", "{}")["measured"], true);
