@@ -1,14 +1,17 @@
 adjust.addMask project
 adjust.close project
+adjust.crop project
 adjust.describe project
 adjust.get none
 adjust.mapDepth project
+adjust.mirror project
 adjust.model none
 adjust.moveMask project
 adjust.open project
 adjust.preview project
 adjust.removeMask project
 adjust.reset project
+adjust.rotate project
 adjust.sampleColor none
 adjust.select project
 adjust.set project

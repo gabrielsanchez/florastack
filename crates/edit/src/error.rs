@@ -23,6 +23,9 @@ pub enum EditError {
     Guide { width: usize, height: usize },
     #[error(transparent)]
     Core(#[from] florastack_core::ImageError),
+    /// The image couldn't be straightened.
+    #[error(transparent)]
+    Warp(#[from] florastack_core::ops::OpError),
 }
 
 impl EditError {

@@ -104,7 +104,7 @@
   sorted.
 - **Non-destructive retouching**: paint from any frame onto the result, with brushes that match brightness and color,
   in layers, with full undo.
-- **Adjustments and masks**: exposure, white balance, contrast, highlights and shadows, texture, clarity, dehaze,
+- **Cropping and adjustments**: rotate, mirror, straighten and crop; exposure, white balance, contrast, highlights and shadows, texture, clarity, dehaze,
   vibrance, saturation, sharpening and noise reduction, for the whole image and within masks: the subject or its
   background, outlined from a click by Meta's SAM 3 model (which you download separately), a range of the stack's
   depth, gradients, brush strokes, luminance and color ranges.

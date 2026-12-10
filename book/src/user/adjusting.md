@@ -1,7 +1,7 @@
 # Adjusting the image
 
-Once an output is stacked and retouched, the Adjust tab finishes it: tone, color and detail for the whole image, and
-the same within masks, regions such as the subject, which an AI model outlines from a click, the background, a part
+Once an output is stacked and retouched, the Adjust tab finishes it: it rotates, mirrors, straightens and crops the
+image, and sets tone, color and detail for the whole of it, and the same within masks, regions such as the subject, which an AI model outlines from a click, the background, a part
 of the subject at some depth, a gradient,
 an ellipse or brush strokes. Adjustments are non-destructive: they are settings kept with the output in the project, the
 output itself never changes, and every change is one undo step. Exports write the output with its adjustments, after
@@ -20,9 +20,33 @@ its retouch strokes and before its annotations.
 3. **Add a mask.** **Add mask** adds a mask of one shape (below) and selects it. The panel then shows the mask: its
    shapes, their settings, and its own sliders under **Mask adjustments**, which apply only where the mask selects.
    **Show mask** tints the selected mask's region red.
-4. **Compare.** **Before** shows the output as it was, without its adjustments, at the same size.
+4. **Compare.** **Before** shows the output as it was stacked, without its adjustments or its crop.
 5. **Undo.** Ctrl+Z (⌘Z on macOS) undoes the last change, a slider's drag, a mask added or removed, a handle moved or
-   a brush stroke. **Reset all** removes every adjustment and mask of the output, as one step.
+   a brush stroke. **Reset all** removes every adjustment and mask of the output, its crop and rotation included, as
+   one step.
+
+## Crop and rotate
+
+**Crop & rotate**, at the top of the panel, changes what part of the output is kept and which way up it is. Like every
+adjustment, it changes no pixel of the output itself: a crop can be widened again at any time.
+
+- **Rotate left** and **Rotate right** turn the image by a quarter turn, and **Mirror horizontally** and **Mirror
+  vertically** swap its sides. They copy pixels as they are, so nothing is lost however often you use them, and a crop
+  turns with the image.
+- **Straighten** turns the image by up to 45° either way, clockwise when higher. The image keeps the largest part that
+  has no empty corners. This resamples the image once, however often you change the angle.
+- **Crop** shows the whole image with a frame on it. Drag the frame's corners and sides to size it, or inside it to move
+  it; what it leaves out is darkened, and the lines mark its thirds. **Ratio** keeps the frame's shape: **Original**,
+  **1 : 1**, **5 : 4**, **4 : 3**, **3 : 2** or **16 : 9** (upright when the crop is taller than wide), or **Free**.
+  **Done**, Enter or Escape shows the cropped image, and **Reset crop** keeps the whole image again, not straightened.
+
+Masks stay on what they select: painting, sampling a color and dragging handles work on the image as you see it, turned
+and cropped or not.
+
+Exports are written as the tab shows the output, and what is written beside it is turned and cropped the same way, so
+that everything still lines up: depth, confidence and contribution maps, aligned frames, 3D reliefs and stereo pairs.
+Maps keep their measured values, even straightened. A scale bar keeps its calibration, and goes to a corner of the
+cropped image. The Retouch tab shows the whole output, as it was stacked.
 
 ## The sliders
 
@@ -100,7 +124,7 @@ though selections made on the desktop show there.
 
 Every change goes through the engine's `adjust.*` commands (the [command reference](../reference/commands.md)), so
 scripts, the control channel and MCP clients adjust outputs as the tab does: `adjust.set` takes all the settings at
-once, `adjust.addMask`, `adjust.setMask`, `adjust.removeMask`, `adjust.moveMask` and `adjust.stroke` change masks,
+once, `adjust.rotate`, `adjust.mirror` and `adjust.crop` turn and crop, `adjust.addMask`, `adjust.setMask`, `adjust.removeMask`, `adjust.moveMask` and `adjust.stroke` change masks,
 `adjust.select` and `adjust.describe` make AI selections (`adjust.setModel` names the model's folder), and
 `output.save` or `export.run` write the result. The adjustments are part of an export's reproducibility sidecar, so
 `export.reproduce` writes the same file again.

@@ -7,6 +7,7 @@
 
 use rayon::prelude::*;
 
+use crate::geometry::Affine;
 use crate::image::{Image, ImageError, Sample};
 
 /// How the stored pixels relate to the upright image: the eight values of the EXIF and TIFF `Orientation` tag.
@@ -78,6 +79,38 @@ impl Orientation {
             Orientation::Rotate270 => Orientation::Rotate90,
             other => other,
         }
+    }
+
+    /// The orientation that mirrors an image left to right first, when `mirror` says so, then turns it clockwise by
+    /// `quarter_turns` quarter turns.
+    pub fn from_parts(mirror: bool, quarter_turns: u8) -> Orientation {
+        match (mirror, quarter_turns % 4) {
+            (false, 0) => Orientation::Normal,
+            (false, 1) => Orientation::Rotate90,
+            (false, 2) => Orientation::Rotate180,
+            (false, _) => Orientation::Rotate270,
+            (true, 0) => Orientation::FlipHorizontal,
+            (true, 1) => Orientation::Transverse,
+            (true, 2) => Orientation::FlipVertical,
+            (true, _) => Orientation::Transpose,
+        }
+    }
+
+    /// The map from the upright image's pixels to the stored ones, for a stored image `width` x `height` (pixel centers
+    /// at whole numbers): what [`Image::oriented`] copies each pixel from.
+    pub fn to_stored(self, width: usize, height: usize) -> Affine {
+        let (last_x, last_y) = (width.saturating_sub(1) as f64, height.saturating_sub(1) as f64);
+        let m = match self {
+            Orientation::Normal => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            Orientation::FlipHorizontal => [[-1.0, 0.0, last_x], [0.0, 1.0, 0.0]],
+            Orientation::Rotate180 => [[-1.0, 0.0, last_x], [0.0, -1.0, last_y]],
+            Orientation::FlipVertical => [[1.0, 0.0, 0.0], [0.0, -1.0, last_y]],
+            Orientation::Transpose => [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+            Orientation::Rotate90 => [[0.0, 1.0, 0.0], [-1.0, 0.0, last_y]],
+            Orientation::Transverse => [[0.0, -1.0, last_x], [-1.0, 0.0, last_y]],
+            Orientation::Rotate270 => [[0.0, -1.0, last_x], [1.0, 0.0, 0.0]],
+        };
+        Affine { m }
     }
 
     /// The stored pixel shown at `(x, y)` of the upright image, for a stored image `width` x `height`. The callers
@@ -196,5 +229,32 @@ mod tests {
         let turned = image.oriented(Orientation::Rotate90).unwrap();
         assert_eq!(turned.stride(), 2);
         assert_eq!(turned.as_raw(), &[3, 1, 4, 2]);
+    }
+
+    /// The affine map names the pixel each orientation copies, and the parts compose as they say.
+    #[test]
+    fn maps_and_parts_agree_with_the_pixels() {
+        let image = numbered();
+        for o in Orientation::ALL {
+            let upright = image.oriented(o).unwrap();
+            let map = o.to_stored(3, 2);
+            for y in 0..upright.height() {
+                for x in 0..upright.width() {
+                    let (sx, sy) = map.apply(x as f64, y as f64);
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Whole pixels of a tiny image.
+                    let stored = image.pixel(sx as usize, sy as usize);
+                    assert_eq!(upright.pixel(x, y), stored, "{o:?} at {x}, {y}");
+                }
+            }
+        }
+        for mirror in [false, true] {
+            for turns in 0..8 {
+                let mut step = if mirror { image.oriented(Orientation::FlipHorizontal).unwrap() } else { image.clone() };
+                for _ in 0..turns {
+                    step = step.oriented(Orientation::Rotate90).unwrap();
+                }
+                assert_eq!(image.oriented(Orientation::from_parts(mirror, turns)).unwrap(), step, "{mirror} {turns}");
+            }
+        }
     }
 }

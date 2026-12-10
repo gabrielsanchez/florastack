@@ -10,7 +10,7 @@ Everything FloraStack does is one of these commands: the desktop app's buttons a
 
 | Area | Commands |
 |---|---|
-| [adjust](#adjust) | [`adjust.addMask`](#adjustaddmask), [`adjust.close`](#adjustclose), [`adjust.describe`](#adjustdescribe), [`adjust.get`](#adjustget), [`adjust.mapDepth`](#adjustmapdepth), [`adjust.model`](#adjustmodel), [`adjust.moveMask`](#adjustmovemask), [`adjust.open`](#adjustopen), [`adjust.preview`](#adjustpreview), [`adjust.removeMask`](#adjustremovemask), [`adjust.reset`](#adjustreset), [`adjust.sampleColor`](#adjustsamplecolor), [`adjust.select`](#adjustselect), [`adjust.set`](#adjustset), [`adjust.setMask`](#adjustsetmask), [`adjust.setModel`](#adjustsetmodel), [`adjust.stroke`](#adjuststroke) |
+| [adjust](#adjust) | [`adjust.addMask`](#adjustaddmask), [`adjust.close`](#adjustclose), [`adjust.crop`](#adjustcrop), [`adjust.describe`](#adjustdescribe), [`adjust.get`](#adjustget), [`adjust.mapDepth`](#adjustmapdepth), [`adjust.mirror`](#adjustmirror), [`adjust.model`](#adjustmodel), [`adjust.moveMask`](#adjustmovemask), [`adjust.open`](#adjustopen), [`adjust.preview`](#adjustpreview), [`adjust.removeMask`](#adjustremovemask), [`adjust.reset`](#adjustreset), [`adjust.rotate`](#adjustrotate), [`adjust.sampleColor`](#adjustsamplecolor), [`adjust.select`](#adjustselect), [`adjust.set`](#adjustset), [`adjust.setMask`](#adjustsetmask), [`adjust.setModel`](#adjustsetmodel), [`adjust.stroke`](#adjuststroke) |
 | [align](#align) | [`align.get`](#alignget), [`align.info`](#aligninfo), [`align.reset`](#alignreset), [`align.run`](#alignrun), [`align.set`](#alignset), [`align.setMaster`](#alignsetmaster), [`align.sortByScale`](#alignsortbyscale) |
 | [annotation](#annotation) | [`annotation.get`](#annotationget), [`annotation.set`](#annotationset) |
 | [batch](#batch) | [`batch.run`](#batchrun) |
@@ -38,7 +38,7 @@ Everything FloraStack does is one of these commands: the desktop app's buttons a
 
 **Add mask.** Adds a mask on top of an output's, as one undo step.
 
-The mask is given a new id, which the result returns; an `id` given is ignored. Its components are combined in order: the first one's region, then each next one added (`add`), taken away (`subtract`) or intersected (`intersect`). Shapes: `whole`, `linear` (`start`, `end`), `radial` (`center`, `radius_x`, `radius_y`, `angle`, `feather`), `brush` (`strokes`), `luminance` (`low`, `high`, `low_feather`, `high_feather`), `color` (`samples`, from `adjust.sampleColor`, and `refine`), and from the stack's focus `subject`, `background` and `depth` (`from`, `to`, `feather`). Coordinates are fractions of the output's width and height.
+The mask is given a new id, which the result returns; an `id` given is ignored. Its components are combined in order: the first one's region, then each next one added (`add`), taken away (`subtract`) or intersected (`intersect`). Shapes: `whole`, `linear` (`start`, `end`), `radial` (`center`, `radius_x`, `radius_y`, `angle`, `feather`), `brush` (`strokes`), `luminance` (`low`, `high`, `low_feather`, `high_feather`), `color` (`samples`, from `adjust.sampleColor`, and `refine`), and from the stack's focus `subject`, `background` and `depth` (`from`, `to`, `feather`). Coordinates are fractions of the output's width and height as stacked, before it is turned or cropped.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
@@ -111,6 +111,44 @@ Example:
 {}
 ```
 
+### `adjust.crop`
+
+**Crop and straighten.** Crops an output, or straightens it by an angle, in one undo step.
+
+`rect` keeps the part between its left, top, right and bottom edges, fractions of the width and height of the output as `adjust.rotate` and `adjust.mirror` turned it; a part that reaches past the output is moved and shrunk inside it, and one wholly outside it is refused. `aspect` keeps the largest part with sides in that ratio (width, height), and `whole` everything. `angle` straightens: it turns the output about its center, in degrees clockwise, the crop shrinking where it would show empty corners; the edges of `rect` are then level in the straightened output. Only straightening resamples pixels, once. Exports, depth and confidence maps and aligned frames are written cropped alike. What is left out stays as it was.
+
+| Runs | Undoable | Requires | Changes |
+|---|---|---|---|
+| Instant | Yes | A project open for editing | The project or the session |
+
+Parameters:
+
+| Name | Type | Description |
+|---|---|---|
+| `angle` | number, from -45.0 to 45.0 | The angle to straighten the output by, in degrees clockwise, from -45 to 45. |
+| `aspect` | array of number | Keeps the largest part whose sides have this ratio: its width and height, such as 3 and 2; at most 100 to 1. |
+| `output` | integer | **Required.** The output's id, as `output.list` lists it. |
+| `rect` | array of number | The left, top, right and bottom edges of the part to keep, as fractions of the turned output's width and height. |
+| `whole` | boolean | Keeps the whole output, or the largest part an angle leaves without empty corners. Default: `false`. |
+
+Result:
+
+| Name | Type | Description |
+|---|---|---|
+| `adjustments` | object | An output's adjustments: the whole image's, then each mask's in order. |
+| `height` | integer |  |
+| `neutral` | boolean | Whether they leave the output as it is. |
+| `output` | integer | An output's id in its project. |
+| `width` | integer | The size its files have now, in pixels. |
+
+Examples:
+
+```json
+{"output":3,"rect":[0.1,0.2,0.9,0.8]}
+{"angle":1.5,"aspect":[1,1],"output":3}
+{"angle":0,"output":3,"whole":true}
+```
+
 ### `adjust.describe`
 
 **AI describe.** Selects everything a description names in the output open for adjusting, with the AI model, into a mask, as one undo step.
@@ -146,7 +184,7 @@ Example:
 
 **Adjustments.** An output's adjustments: the whole image's and its masks'.
 
-Every setting is listed, neutral ones included; `neutral` says whether they change anything. The whole image's (`global`) are applied first, then each visible mask's (`masks`) where it selects.
+Every setting is listed, neutral ones included; `neutral` says whether they change anything. The whole image's (`global`) are applied first, then each visible mask's (`masks`) where it selects; last, `geometry` mirrors, turns, straightens and crops the result.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
@@ -197,6 +235,39 @@ Example:
 
 ```json
 {}
+```
+
+### `adjust.mirror`
+
+**Mirror.** Mirrors an output left to right or top to bottom, in one undo step.
+
+Mirrors the output as it is seen, with its crop: `horizontal` swaps left and right, `vertical` top and bottom. Mirroring again takes it back. Pixels are copied, never resampled.
+
+| Runs | Undoable | Requires | Changes |
+|---|---|---|---|
+| Instant | Yes | A project open for editing | The project or the session |
+
+Parameters:
+
+| Name | Type | Description |
+|---|---|---|
+| `direction` | `"horizontal"` \| `"vertical"` | **Required.** Which sides change places. |
+| `output` | integer | **Required.** The output's id, as `output.list` lists it. |
+
+Result:
+
+| Name | Type | Description |
+|---|---|---|
+| `adjustments` | object | An output's adjustments: the whole image's, then each mask's in order. |
+| `height` | integer |  |
+| `neutral` | boolean | Whether they leave the output as it is. |
+| `output` | integer | An output's id in its project. |
+| `width` | integer | The size its files have now, in pixels. |
+
+Example:
+
+```json
+{"direction":"horizontal","output":3}
 ```
 
 ### `adjust.model`
@@ -297,7 +368,7 @@ Example:
 
 **Preview adjustments.** Renders the output open for adjusting with its adjustments, reduced to fit a view.
 
-The preview fits in `width` by `height` pixels (never enlarged), or is the `window` of that preview a zoomed view shows. It renders on the GPU unless `compute.set` chose the CPU, and on the CPU when the GPU can't. When the output's retouch strokes changed since it was read, it is read again first. `draft` renders quickly while a slider moves, skipping the most expensive refinements; `overlay` shows a mask's region tinted red; `before` also renders the output without its adjustments at the same size, for comparing. Apps draw the result; the job's result gives its size. Runs beside other jobs; a newer call replaces one still running.
+The preview fits in `width` by `height` pixels (never enlarged), or is the `window` of that preview a zoomed view shows. It renders on the GPU unless `compute.set` chose the CPU, and on the CPU when the GPU can't. When the output's retouch strokes changed since it was read, it is read again first. `draft` renders quickly while a slider moves, skipping the most expensive refinements; `overlay` shows a mask's region tinted red; `before` also renders the output without its adjustments, its crop included, to fit the same view, for comparing; `uncropped` shows the whole output turned and straightened, for choosing its crop. Apps draw the result; the job's result gives its size. Runs beside other jobs; a newer call replaces one still running.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
@@ -307,10 +378,11 @@ Parameters:
 
 | Name | Type | Description |
 |---|---|---|
-| `before` | boolean | Also renders the output without its adjustments, at the same size, for comparing. Default: `false`. |
+| `before` | boolean | Also renders the output without its adjustments, uncropped and as stacked, to fit the same view, for comparing. Default: `false`. |
 | `draft` | boolean | A quick render while a slider moves. Default: `false`. |
 | `height` | integer, from 1 to 16384 | **Required.** The largest height, in pixels, from 1 to 16384. |
 | `overlay` | integer | A mask whose region is shown tinted red, by id. |
+| `uncropped` | boolean | Shows all of the output, turned and straightened, with the parts its crop leaves out: for choosing the crop. Default: `false`. |
 | `width` | integer, from 1 to 16384 | **Required.** The largest width, in pixels, from 1 to 16384. |
 | `window` | object | Renders only this part of the image that `width` and `height` give, in its pixels: a zoomed view. Spatial adjustments read around each pixel, so a view asks for a margin around what it shows. |
 | `window.height` | integer, from 1 to 16384 | **Required.** Its height, from 1 to 16384. |
@@ -397,11 +469,45 @@ Example:
 {"output":3}
 ```
 
+### `adjust.rotate`
+
+**Rotate.** Turns an output by quarter turns, in one undo step.
+
+Turns the output as it is seen, with its crop, by `quarterTurns` clockwise (counter-clockwise when negative). Pixels are copied, never resampled. Masks stay on what they select. For a smaller angle, straighten it with `adjust.crop`. The stacked output itself doesn't change: files are written turned.
+
+| Runs | Undoable | Requires | Changes |
+|---|---|---|---|
+| Instant | Yes | A project open for editing | The project or the session |
+
+Parameters:
+
+| Name | Type | Description |
+|---|---|---|
+| `output` | integer | **Required.** The output's id, as `output.list` lists it. |
+| `quarterTurns` | integer, from -3 to 3 | **Required.** Quarter turns clockwise, from -3 to 3; counter-clockwise when negative. |
+
+Result:
+
+| Name | Type | Description |
+|---|---|---|
+| `adjustments` | object | An output's adjustments: the whole image's, then each mask's in order. |
+| `height` | integer |  |
+| `neutral` | boolean | Whether they leave the output as it is. |
+| `output` | integer | An output's id in its project. |
+| `width` | integer | The size its files have now, in pixels. |
+
+Examples:
+
+```json
+{"output":3,"quarterTurns":1}
+{"output":3,"quarterTurns":-1}
+```
+
 ### `adjust.sampleColor`
 
 **Sample color.** The color of the output open for adjusting at a point, for a color-range mask.
 
-`x` and `y` are fractions of the output's width and height. The color is in `OkLab`, after the whole image's adjustments, averaged over a few pixels: what a `color` shape's `samples` hold. `null` outside the image.
+`x` and `y` are fractions of the output's width and height as stacked, before it is turned or cropped. The color is in `OkLab`, after the whole image's adjustments, averaged over a few pixels: what a `color` shape's `samples` hold. `null` outside the image.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
@@ -462,7 +568,7 @@ Examples:
 
 **Set adjustments.** Replaces an output's adjustments, the whole image's and its masks', in one undo step.
 
-Settings left out take their neutral defaults. Sliders run from -100 to 100 (0 neutral) unless their description says otherwise: exposure in stops from -5 to 5, sharpening from 0 to 150, noise reduction from 0 to 100. Masks keep their ids; a new mask's id must be one no mask of the output has. Adjustments apply after the output's retouch strokes, to exports too.
+Settings left out take their neutral defaults. Sliders run from -100 to 100 (0 neutral) unless their description says otherwise: exposure in stops from -5 to 5, sharpening from 0 to 150, noise reduction from 0 to 100. Masks keep their ids; a new mask's id must be one no mask of the output has. `geometry` left out is the whole output, upright as stacked: `adjust.rotate`, `adjust.mirror` and `adjust.crop` change it alone. Adjustments apply after the output's retouch strokes, to exports too.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|
@@ -473,6 +579,11 @@ Parameters:
 | Name | Type | Description |
 |---|---|---|
 | `adjustments` | object | **Required.** The adjustments: the whole image's (`global`) and the masks (`masks`). What is left out is neutral. |
+| `adjustments.geometry` | object | How the adjusted image is mirrored, turned, straightened and cropped, last of all. Masks keep their coordinates, which are the image's before it. Default: `{"angle":0.0,"crop":null,"mirror":false,"turns":0}`. |
+| `adjustments.geometry.angle` | number, from -45.0 to 45.0 | The angle it is straightened by, in degrees clockwise, from -45 to 45. Default: `0.0`. |
+| `adjustments.geometry.crop` | array of number | What is kept of it: the left, top, right and bottom edges as fractions of the mirrored and turned image's width and height, level in the straightened image. `null` keeps all of it, or the largest part in its proportions that an angle leaves without empty corners. A crop that reaches past the image is moved and shrunk inside it. |
+| `adjustments.geometry.mirror` | boolean | Whether the image is mirrored left to right, before it is turned. Default: `false`. |
+| `adjustments.geometry.turns` | integer, from 0 to 3 | How many quarter turns clockwise it is turned, from 0 to 3. Default: `0`. |
 | `adjustments.global` | object | The adjustments of the whole image. Default: `{"blacks":0.0,"clarity":0.0,"color_noise":0.0,"contrast":0.0,"dehaze":0.0,"exposure":0.0,"highlights":0.0,"noise_detail":50.0,"noise_reduction":0.0,"saturation":0.0,"shadows":0.0,"sharpen_detail":25.0,"sharpen_masking":0.0,"sharpen_radius":1.0,"sharpening":0.0,"temperature":0.0,"texture":0.0,"tint":0.0,"vibrance":0.0,"whites":0.0}`. |
 | `adjustments.global.blacks` | number, from -100.0 to 100.0 | The black point. Default: `0.0`. |
 | `adjustments.global.clarity` | number, from -100.0 to 100.0 | Contrast of mid-sized detail: punch when positive, softness when negative. Default: `0.0`. |
@@ -596,7 +707,7 @@ Example:
 
 **Brush stroke.** Paints a brush stroke onto a mask, as one undo step.
 
-The stroke goes on top of the mask's brush component `component` (an index into its components), or of its last brush component, or of a new one added when it has none. Its `points` are fractions of the output's width and height, its `size` a fraction of its long edge; `erase` takes away what earlier strokes of the component painted.
+The stroke goes on top of the mask's brush component `component` (an index into its components), or of its last brush component, or of a new one added when it has none. Its `points` are fractions of the output's width and height as stacked, its `size` a fraction of its long edge; `erase` takes away what earlier strokes of the component painted.
 
 | Runs | Undoable | Requires | Changes |
 |---|---|---|---|

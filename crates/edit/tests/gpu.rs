@@ -8,7 +8,7 @@
 
 use florastack_core::Image;
 use florastack_core::testutil::scene;
-use florastack_edit::{Adjustments, Component, Global, Local, Mask, Op, Renderer, Request, Shape, Size, Stroke, Window};
+use florastack_edit::{Adjustments, Component, Geometry, Global, Local, Mask, Op, Renderer, Request, Shape, Size, Stroke, Window};
 use florastack_testkit::skip;
 
 /// The mean and the largest difference between two renders, in 8-bit steps on the sRGB curve (where they are seen).
@@ -100,12 +100,20 @@ fn previews_on_the_gpu_are_the_cpus() {
                 ..Adjustments::default()
             },
         ),
+        (
+            "turned, straightened and cropped",
+            Adjustments {
+                global,
+                geometry: Geometry { turns: 1, angle: 4.0, crop: Some([0.1, 0.1, 0.9, 0.9]), mirror: true },
+                ..Adjustments::default()
+            },
+        ),
     ];
     let fit = Size::Fit { width: 480, height: 480 };
     for (name, adjustments) in &cases {
         for (how, request) in [
-            ("preview", Request { size: fit, draft: false, overlay: None, window: None, gpu: false }),
-            ("draft", Request { size: fit, draft: true, overlay: None, window: None, gpu: false }),
+            ("preview", Request { size: fit, draft: false, overlay: None, window: None, uncropped: false, gpu: false }),
+            ("draft", Request { size: fit, draft: true, overlay: None, window: None, uncropped: false, gpu: false }),
             (
                 "window",
                 Request {
@@ -113,6 +121,7 @@ fn previews_on_the_gpu_are_the_cpus() {
                     draft: false,
                     overlay: None,
                     window: Some(Window { x: 300, y: 200, width: 320, height: 240 }),
+                    uncropped: false,
                     gpu: false,
                 },
             ),

@@ -528,22 +528,27 @@ fn measure(session: &Session, p: EstimateParams) -> Result<JobPlan<Measured>, Co
     Ok(job.stages(&[("Measuring compression", 1.0)]))
 }
 
-/// The output's size in pixels and channels: from its canvas as the project's alignment frames it, else from its
-/// file's header.
+/// The size of the output's files in pixels, turned and cropped as its adjustments say, and their channels: from its
+/// canvas as the project's alignment frames it, else from its file's header.
 fn output_shape(session: &Session, id: OutputId) -> Result<(u64, u64, u64), CommandError> {
     let project = session.project()?;
     let output = project.output(id).ok_or(CommandError::NotFound { what: id.to_string() })?;
     let framing = crate::retouch::output_framing(output);
     let channels = if framing == florastack_align::Framing::Wide { 4 } else { 3 };
+    let geometry = crate::adjust::adjustments(output)?.geometry;
+    let placed = |width: usize, height: usize, channels: u64| {
+        let layout = geometry.layout(width, height);
+        (layout.width() as u64, layout.height() as u64, channels)
+    };
     let source = super::scientific::source(project, output)?;
     if let Ok(Some(stored)) = crate::project::stored_alignment(&source)
         && let Ok(canvas) = stored.canvas(framing)
     {
-        return Ok((canvas.width as u64, canvas.height as u64, channels));
+        return Ok(placed(canvas.width, canvas.height, channels));
     }
     let bytes = session.cache_dir()?.read(&output.image)?;
     let info = florastack_codecs::probe(&bytes)?;
-    Ok((info.width as u64, info.height as u64, info.channels as u64))
+    Ok(placed(info.width, info.height, info.channels as u64))
 }
 
 /// About how many bytes a file of `pixels` pixels and `channels` channels takes with `spec`, and whether that's exact.

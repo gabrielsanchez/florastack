@@ -1,19 +1,22 @@
 //! The adjustments of an output: what the user set, as data that the project stores and commands take.
 //!
 //! [`Adjustments`] holds the whole image's adjustments ([`Global`]) and a list of [`Mask`]s, each a region made of
-//! [`Component`]s (shapes combined by adding, subtracting or intersecting) with adjustments of its own ([`Local`]).
+//! [`Component`]s (shapes combined by adding, subtracting or intersecting) with adjustments of its own ([`Local`]), and
+//! how the result is mirrored, turned, straightened and cropped ([`Geometry`]).
 //! Every field has a neutral default, so neutral adjustments leave the image as it is and a preset or a command can
 //! name only some fields. [`Adjustments::validate`] checks what the types can't say: the ranges, which the schemas
 //! mirror, and the sizes, so that hostile parameters can't make a render allocate without bound.
 //!
 //! Coordinates are fractions of the image: `[0, 0]` is its top left corner and `[1, 1]` its bottom right one. Sizes
 //! (a radial mask's radii, a brush's size) are fractions of the image's long edge, so that a preview and the full
-//! image look alike.
+//! image look alike. A mask's coordinates are the image's before its geometry, so that a mask stays on what it selects
+//! when the image is turned or cropped.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::error::EditError;
+use crate::geometry::Geometry;
 
 /// The most masks an output may have.
 pub const MAX_MASKS: usize = 64;
@@ -46,6 +49,9 @@ pub struct Adjustments {
     pub global: Global,
     /// The masks, each a region with adjustments of its own, applied on top of the whole image's.
     pub masks: Vec<Mask>,
+    /// How the adjusted image is mirrored, turned, straightened and cropped, last of all. Masks keep their coordinates,
+    /// which are the image's before it.
+    pub geometry: Geometry,
 }
 
 /// The adjustments of the whole image. Sliders run from -100 to 100 with 0 neutral unless their field says otherwise.
@@ -419,9 +425,14 @@ impl Default for Stroke {
 }
 
 impl Adjustments {
-    /// Whether these adjustments leave the image as it is: every whole-image setting neutral and no visible mask
-    /// with an adjustment that changes something.
+    /// Whether these adjustments leave the image as it is: every whole-image setting neutral, no visible mask with an
+    /// adjustment that changes something, and nothing mirrored, turned, straightened or cropped.
     pub fn is_neutral(&self) -> bool {
+        self.geometry.is_neutral() && self.keeps_tones()
+    }
+
+    /// Whether these adjustments leave every pixel's color as it is, wherever the geometry puts it.
+    pub fn keeps_tones(&self) -> bool {
         self.global.is_neutral() && self.masks.iter().all(|m| !m.visible || m.components.is_empty() || m.adjust.is_neutral())
     }
 
@@ -472,6 +483,7 @@ impl Adjustments {
     /// Checks every range and size.
     pub fn validate(&self) -> Result<(), EditError> {
         self.global.validate()?;
+        self.geometry.validate()?;
         if self.masks.len() > MAX_MASKS {
             return Err(EditError::invalid(format!("an output has at most {MAX_MASKS} masks, not {}", self.masks.len())));
         }
@@ -493,7 +505,7 @@ impl Adjustments {
 }
 
 /// Checks that `value` is finite and within `[min, max]`.
-fn check(name: &str, value: f64, min: f64, max: f64) -> Result<(), EditError> {
+pub(crate) fn check(name: &str, value: f64, min: f64, max: f64) -> Result<(), EditError> {
     if value.is_finite() && (min..=max).contains(&value) {
         Ok(())
     } else {

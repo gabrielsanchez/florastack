@@ -228,6 +228,58 @@ fn maps_and_aligned_frames_are_exported_alongside() {
     assert!(exported["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("depth")), "{exported}");
 }
 
+#[test]
+fn files_alongside_are_turned_and_cropped_with_the_output() {
+    let dir = TempDir::new("alongside-cropped");
+    let mut engine = Engine::new(config(dir.path()));
+    let (_, depth) = stacked(&mut engine, dir.path(), 4);
+    let settings = json!({ "depth": "u16", "tiff_compression": "none", "template": "{name}", "depth_map": true, "confidence_map": true,
+        "aligned_frames": true, "contribution_maps": true });
+    let plain = export(&mut engine, &depth, &dir.path().join("plain"), &settings);
+    run(&mut engine, "adjust.rotate", &json!({ "output": depth, "quarterTurns": 1 }).to_string());
+    run(&mut engine, "adjust.crop", &json!({ "output": depth, "rect": [0.25, 0.25, 0.75, 1.0] }).to_string());
+    let estimate = run(&mut engine, "export.estimate", &json!({ "output": depth, "settings": settings }).to_string());
+    let cropped = export(&mut engine, &depth, &dir.path().join("cropped"), &settings);
+    let kinds = |files: &[(PathBuf, String)]| files.iter().map(|(_, what)| what.clone()).collect::<Vec<_>>();
+    assert_eq!(kinds(&plain), kinds(&cropped));
+    assert!(kinds(&plain).iter().any(|k| k == "contribution"), "{plain:?}");
+    let samples = |path: &Path| match florastack_codecs::read_file(path, &ReadOptions::default()).unwrap().image {
+        AnyImage::U8(i) => (i.width(), i.height(), i.channels(), i.as_raw().iter().map(|v| f32::from(*v)).collect::<Vec<_>>()),
+        AnyImage::U16(i) => (i.width(), i.height(), i.channels(), i.as_raw().iter().map(|v| f32::from(*v)).collect()),
+        AnyImage::F32(i) => (i.width(), i.height(), i.channels(), i.as_raw().to_vec()),
+    };
+    for ((whole, what), (part, _)) in plain.iter().zip(&cropped).filter(|((_, what), _)| what != "sidecar") {
+        let ((w, h, c, whole), (pw, ph, pc, part)) = (samples(whole), samples(part));
+        assert_eq!((w, h, pw, ph, c), (96, 72, 36, 72, pc), "{what}");
+        for y in 0..ph {
+            for x in 0..pw {
+                // 18 px across and 24 down the turned output, which shows (x, y) of the stacked one at (71 - y, x).
+                let (from, to) = ((71 - (x + 18)) * w + y + 24, y * pw + x);
+                assert_eq!(part[to * c..][..c], whole[from * c..][..c], "{what} at ({x}, {y})");
+            }
+        }
+    }
+    let written: u64 = cropped.iter().map(|(p, _)| std::fs::metadata(p).unwrap().len()).sum();
+    let estimated = estimate["bytes"].as_u64().unwrap();
+    assert!(written.abs_diff(estimated) * 2 < written, "estimated {estimated} bytes, wrote {written}");
+}
+
+#[test]
+fn a_crop_alone_keeps_a_float_files_extended_range() {
+    let dir = TempDir::new("cropped-range");
+    let mut engine = Engine::new(config(dir.path()));
+    let (pyramid, _) = stacked(&mut engine, dir.path(), 4);
+    let settings = json!({ "format": "open-exr", "depth": "f32", "template": "{name}", "extended_range": true });
+    let read = |files: &[(PathBuf, String)]| match florastack_codecs::read_file(&files[0].0, &ReadOptions::default()).unwrap().image {
+        AnyImage::F32(i) => i,
+        other => panic!("{:?}", other.channels()),
+    };
+    let whole = read(&export(&mut engine, &pyramid, &dir.path().join("whole"), &settings));
+    run(&mut engine, "adjust.crop", &json!({ "output": pyramid, "rect": [0.25, 0.25, 0.75, 0.75] }).to_string());
+    let part = read(&export(&mut engine, &pyramid, &dir.path().join("part"), &settings));
+    assert_eq!(part, whole.crop(florastack_core::Rect::new(24, 18, 48, 36)).unwrap());
+}
+
 /// The project's preferences, group by group.
 fn preferences(engine: &Engine) -> Value {
     serde_json::to_value(&engine.project().unwrap().preferences).unwrap()

@@ -9,6 +9,10 @@
 //! itself: a stacked output has already been brought into range (its tone compression), so it must not get a camera
 //! look or a filmic curve. White balance is then relative, 6500 K being the image as it is.
 //!
+//! The image is then mirrored, turned, straightened and cropped ([`crate::geometry`]), after everything the pipeline does:
+//! masks keep their places on it, and tones don't depend on the crop. A preview renders only the part of the image it
+//! shows.
+//!
 //! The masks of the stack's focus (subject, background, depth ranges) reach the pipeline as segmentation mattes, the
 //! ones a file's semantic masks would be: the subject ([`crate::subject`], found in the image itself) as the person
 //! matte, which the pipeline's subject and background shapes use, and each depth range, the subject's part whose depth
@@ -17,7 +21,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use florastack_core::{ColorSpace, Image};
+use florastack_core::{ColorSpace, Image, Rect};
 use lightcraft_develop::{BrushStroke, DevelopSettings, LocalAdjustments, Mask as LcMask, MaskComponent, MaskOp, MaskShape, WbMode, WhiteBalance};
 use lightcraft_geom::Point;
 use lightcraft_pipeline::masks::{MatteKind, Mattes};
@@ -26,6 +30,7 @@ use lightcraft_raster::resample::{Filter, resize};
 use lightcraft_raster::{Plane, Rgb32f};
 
 use crate::error::EditError;
+use crate::geometry::Layout;
 use crate::settings::{Adjustments, Component, Global, Local, MAX_DEPTH_RANGES, Mask, Op, Selection, Shape, Stroke};
 
 /// How many stops white is above middle gray (0.18), from which LightCraft's luminance ranges count: their 0 to 1 spans
@@ -38,7 +43,7 @@ const DEPTH_SLOTS: [MatteKind; MAX_DEPTH_RANGES] = [MatteKind::Skin, MatteKind::
 /// How large a render is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Size {
-    /// The image's own size.
+    /// The result's own size.
     Full,
     /// Reduced to fit in `width` by `height`, keeping the aspect ratio (never enlarged).
     Fit { width: usize, height: usize },
@@ -54,6 +59,9 @@ pub struct Request {
     pub overlay: Option<u32>,
     /// Renders only this part of the image `size` gives (a zoomed view), its pixels as in the whole render.
     pub window: Option<Window>,
+    /// Renders the whole image, mirrored, turned and straightened but not cropped, for choosing its crop
+    /// ([`crate::Geometry::layout_uncropped`]).
+    pub uncropped: bool,
     /// Renders on the GPU when LightCraft's GPU renderer can ([`crate::gpu`]), and on the CPU otherwise: for
     /// previews, as its samples differ from the CPU's by a fraction of an 8-bit step (`tests/gpu.rs`). Files are
     /// rendered on the CPU, the same on every machine.
@@ -62,7 +70,7 @@ pub struct Request {
 
 impl Request {
     /// The full-size render, as an export writes it.
-    pub const FULL: Request = Request { size: Size::Full, draft: false, overlay: None, window: None, gpu: false };
+    pub const FULL: Request = Request { size: Size::Full, draft: false, overlay: None, window: None, uncropped: false, gpu: false };
 }
 
 /// A rectangle of a render's pixels: its top left corner and its size.
@@ -240,9 +248,53 @@ impl Renderer {
     /// Neutral adjustments at full size give the image back exactly as it is.
     pub fn render(&self, adjustments: &Adjustments, request: &Request) -> Result<Image<f32>, EditError> {
         adjustments.validate()?;
-        let (w, h) = self.output_size(request.size);
-        let window = request.window.map(|win| win.within(w, h));
-        if request.overlay.is_none() && window.is_none() && (w, h) == (self.source.width, self.source.height) && adjustments.is_neutral() {
+        let layout = self.layout(adjustments, request.uncropped);
+        if layout.is_identity() {
+            return self.render_source(adjustments, request, self.output_size(request.size), request.window);
+        }
+        let out = fitted((layout.width(), layout.height()), request.size);
+        // The image at the same scale: what the result's pixels come from.
+        let (sw, sh) = layout.source();
+        let scale = (out.0 as f64 / layout.width() as f64).max(out.1 as f64 / layout.height() as f64);
+        let source = if out == (layout.width(), layout.height()) { (sw, sh) } else { (scaled(sw, scale), scaled(sh, scale)) };
+        let layout = layout.reduced(source, out);
+        let window = request.window.map_or(Window { x: 0, y: 0, width: out.0, height: out.1 }, |w| w.within(out.0, out.1));
+        // A file renders the whole image, so that its pixels are what they are without a crop. A preview renders the
+        // part it shows, with a margin for the adjustments that read around each pixel, unless that's most of it.
+        let whole = Rect::new(0, 0, source.0, source.1);
+        let part = if request.size == Size::Full && request.window.is_none() {
+            whole
+        } else {
+            let part = layout.source_rect(window, (source.0.max(source.1) / 50).clamp(16, 256));
+            if part.width * part.height * 4 > source.0 * source.1 * 3 { whole } else { part }
+        };
+        let cut = (part != whole).then_some(Window { x: part.x, y: part.y, width: part.width, height: part.height });
+        let image = self.render_source(adjustments, request, source, cut)?;
+        layout.image_window(&image, (part.x, part.y), window)
+    }
+
+    /// Where `adjustments` put the image's pixels: cropped, or `uncropped` for choosing a crop.
+    pub fn layout(&self, adjustments: &Adjustments, uncropped: bool) -> Layout {
+        let (w, h) = (self.source.width, self.source.height);
+        if uncropped { adjustments.geometry.layout_uncropped(w, h) } else { adjustments.geometry.layout(w, h) }
+    }
+
+    /// The size of the whole render `request` asks for, its window being a part of it.
+    pub fn render_size(&self, adjustments: &Adjustments, request: &Request) -> (usize, usize) {
+        let layout = self.layout(adjustments, request.uncropped);
+        fitted((layout.width(), layout.height()), request.size)
+    }
+
+    /// Renders `adjustments` without their geometry: the image at `w` by `h` pixels, or `window` of it.
+    fn render_source(
+        &self,
+        adjustments: &Adjustments,
+        request: &Request,
+        (w, h): (usize, usize),
+        window: Option<Window>,
+    ) -> Result<Image<f32>, EditError> {
+        let window = window.map(|win| win.within(w, h));
+        if request.overlay.is_none() && window.is_none() && (w, h) == (self.source.width, self.source.height) && adjustments.keeps_tones() {
             return self.assemble(&self.source.data.iter().flatten().copied().collect::<Vec<_>>(), (w, h), None);
         }
         let (settings, info) = self.lightcraft(adjustments)?;
@@ -313,7 +365,7 @@ impl Renderer {
 
     /// The color a color-range mask samples at `point` (fractions of the image's width and height), in `OkLab`, as
     /// [`Shape::Color`]'s samples hold it: the image's color there after the whole image's adjustments. `None`
-    /// outside the image.
+    /// outside the image. Like a mask's, the point's place is the image's before its geometry.
     pub fn sample_color(&self, adjustments: &Adjustments, point: [f64; 2]) -> Result<Option<[f64; 3]>, EditError> {
         adjustments.validate()?;
         let (settings, info) = self.lightcraft(adjustments)?;
@@ -335,18 +387,9 @@ impl Renderer {
         Ok(lightcraft_pipeline::color_range_sample(&self.source, &info, &settings, &req, Point::new(point[0], point[1])))
     }
 
-    /// The size a render of `size` has.
-    pub fn output_size(&self, size: Size) -> (usize, usize) {
-        let (sw, sh) = (self.source.width, self.source.height);
-        match size {
-            Size::Full => (sw, sh),
-            Size::Fit { width, height } => {
-                let scale = (width as f64 / sw as f64).min(height as f64 / sh as f64).min(1.0);
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Positive and at most the image's size.
-                let fit = |v: usize| ((v as f64 * scale).round() as usize).clamp(1, v);
-                (fit(sw), fit(sh))
-            }
-        }
+    /// The size a render of `size` has before its geometry.
+    fn output_size(&self, size: Size) -> (usize, usize) {
+        fitted((self.source.width, self.source.height), size)
     }
 
     /// An image from interleaved RGB `samples`: a render of `full` (width, height), or of `window` of it, with the
@@ -399,6 +442,24 @@ impl Renderer {
             .collect();
         Ok((settings, info))
     }
+}
+
+/// The size of an image of `w` by `h` pixels rendered at `size`.
+fn fitted((w, h): (usize, usize), size: Size) -> (usize, usize) {
+    match size {
+        Size::Full => (w, h),
+        Size::Fit { width, height } => {
+            let scale = (width as f64 / w as f64).min(height as f64 / h as f64).min(1.0);
+            (scaled(w, scale), scaled(h, scale))
+        }
+    }
+}
+
+/// `v` pixels at `scale` (at most 1): at least one.
+fn scaled(v: usize, scale: f64) -> usize {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Positive and at most the image's size.
+    let reduced = (v as f64 * scale).round() as usize;
+    reduced.clamp(1, v.max(1))
 }
 
 /// The subject as the person matte, and each depth range, the subject's part in it, as the matte of its slot.

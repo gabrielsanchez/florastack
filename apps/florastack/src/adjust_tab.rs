@@ -5,9 +5,16 @@
 //! view's size, rendered as a draft while a slider moves and again in full when it stops, with the output as it was
 //! beside it on request (Before), the selected mask tinted (Show mask), and handles on the image for the selected
 //! mask's gradients and ellipses; dragging on the image paints the selected mask's brush.
+//!
+//! The output is shown turned and cropped ([`Layout`]), while masks keep the coordinates of the output as it was
+//! stacked: [`OnScreen`] goes between the two. The view is drawn with the layout of the previews it holds, not of the
+//! settings, so a preview never shows stretched into another shape, and fits the output again when that changes. The
+//! crop tool shows the whole output, turned and straightened, with the crop's frame on it.
 
 use egui::{Pos2, Rect, RichText, Sense, Vec2};
-use florastack_engine::adjust::{Click, Component, Global, Local, MAX_SAMPLES, Mask, Op, Placement, Settings, Shape, Stroke};
+use florastack_engine::adjust::{
+    Click, Component, CropHandle, Geometry, Global, Layout, Local, MAX_SAMPLES, Mask, Op, Placement, Settings, Shape, Stroke,
+};
 use florastack_engine::json;
 
 use crate::app::FloraStackApp;
@@ -83,6 +90,33 @@ enum Handle {
     RadiusY(usize),
 }
 
+/// The ratios the crop tool keeps, with their labels: none, the output's own, and width to height.
+const RATIOS: [(&str, Option<(f64, f64)>); 7] = [
+    ("adjust-ratio-free", None),
+    ("adjust-ratio-original", None),
+    ("1 : 1", Some((1.0, 1.0))),
+    ("5 : 4", Some((5.0, 4.0))),
+    ("4 : 3", Some((4.0, 3.0))),
+    ("3 : 2", Some((3.0, 2.0))),
+    ("16 : 9", Some((16.0, 9.0))),
+];
+/// The output's own ratio, in [`RATIOS`].
+const ORIGINAL: usize = 1;
+
+/// The label of a ratio of [`RATIOS`]: numbers as they are, words translated.
+fn ratio_label(ratio: usize) -> String {
+    RATIOS.get(ratio).map_or_else(String::new, |(label, sides)| if sides.is_some() { (*label).to_owned() } else { tr(label) })
+}
+
+/// The crop's frame being dragged: by which handle, from which point (fractions of the turned output), and the
+/// geometry as it was then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CropDrag {
+    handle: CropHandle,
+    grab: [f64; 2],
+    start: Geometry,
+}
+
 /// The Adjust tab's state: what it shows of the engine's adjust session, the adjustments it edits, and what is being
 /// dragged or painted.
 #[allow(clippy::struct_excessive_bools)] // Four independent toggles of the panel.
@@ -108,6 +142,19 @@ pub struct AdjustUi {
     anchor: Vec2,
     fit: bool,
     panning: bool,
+    /// How the last preview shows the output (turned and cropped) and the geometry it was rendered with, and how the
+    /// view wants it shown.
+    layout: Option<Layout>,
+    rendered: Geometry,
+    target_layout: Option<Layout>,
+    /// The crop tool: the whole output is shown, with the crop's frame to drag; the ratio it keeps (in [`RATIOS`]), the
+    /// drag of the frame, and the geometry the straighten slider's drag started from.
+    pub cropping: bool,
+    ratio: usize,
+    crop_drag: Option<CropDrag>,
+    straightening: Option<Geometry>,
+    /// Counts the drags that change the geometry, each an undo step of its own.
+    drags: u64,
     /// Shows the output without its adjustments (Before), and the selected mask tinted (Show mask).
     pub compare: bool,
     pub show_mask: bool,
@@ -154,6 +201,14 @@ impl Default for AdjustUi {
             anchor: Vec2::ZERO,
             fit: true,
             panning: false,
+            layout: None,
+            rendered: Geometry::default(),
+            target_layout: None,
+            cropping: false,
+            ratio: 0,
+            crop_drag: None,
+            straightening: None,
+            drags: 0,
             compare: false,
             show_mask: false,
             pending: None,
@@ -187,11 +242,33 @@ impl AdjustUi {
         self.pending = Some(self.pending.map_or(draft, |d| d && draft));
     }
 
+    /// How the view should show an output stacked at `size`: as it was (Before), whole for choosing its crop, or turned
+    /// and cropped as its files are.
+    fn layout_for(&self, (width, height): (usize, usize)) -> Layout {
+        let geometry = self.settings.geometry;
+        match (self.compare, self.cropping) {
+            (true, _) => Geometry::default().layout(width, height),
+            (false, true) => geometry.layout_uncropped(width, height),
+            (false, false) => geometry.layout(width, height),
+        }
+    }
+
+    /// Fits the output in the view again.
+    fn refit(&mut self) {
+        (self.fit, self.zoomed) = (true, None);
+    }
+
+    /// Leaves the crop tool; whether it was open.
+    pub fn stop_cropping(&mut self) -> bool {
+        self.crop_drag = None;
+        std::mem::take(&mut self.cropping)
+    }
+
     fn mask(&self) -> Option<&Mask> {
         self.selected.and_then(|id| self.settings.mask(id))
     }
 
-    /// The view: device pixels per output pixel, and the output's point at the view's center.
+    /// The view: device pixels per output pixel, and the shown output's point at the view's center.
     pub fn view(&self) -> (f32, Vec2) {
         (self.zoom, self.center)
     }
@@ -219,7 +296,12 @@ const MAX_PREVIEW_SIDE: f32 = 16384.0;
 
 /// Brings the tab up to date with the engine: the output's adjustments when the project changed, and the previews the
 /// adjust session rendered.
-pub fn sync(app: &mut FloraStackApp) {
+pub fn sync(app: &mut FloraStackApp, ctx: &egui::Context) {
+    // A drag whose widget wasn't shown when the button was let go (another tab, the section folded) ends here: the
+    // next change must not start from it. In the frame that lets go, the widget still finishes it.
+    if ctx.input(|i| !i.pointer.any_down() && !i.pointer.any_released()) {
+        (app.adjust.crop_drag, app.adjust.straightening) = (None, None);
+    }
     let changes = app.shell.adjust.take();
     let engine = app.shell.engine();
     let Some(view) = engine.adjust() else {
@@ -229,21 +311,33 @@ pub fn sync(app: &mut FloraStackApp) {
     };
     let output = view.output().get();
     let (preview, before) = view.previews();
-    let placement = view.placement();
+    let (placement, layout, rendered) = (view.placement(), view.layout(), view.geometry());
     let ui = &mut app.adjust;
     if changes.is_some_and(|c| c.opened) || ui.output != Some(output) {
         (ui.output, ui.preview, ui.zoomed, ui.before, ui.read, ui.selected) = (Some(output), None, None, None, None, None);
+        (ui.layout, ui.target_layout) = (None, None);
+        ui.stop_cropping();
+        // The ratio and the drag were the other output's.
+        (ui.ratio, ui.straightening) = (0, None);
         ui.fit = true;
         ui.want_preview(false);
     }
     if changes.is_some_and(|c| c.preview) {
+        // Another shape than the one shown: the view's zoom and center were the old one's.
+        if ui.layout.is_some() && ui.layout != layout {
+            if !ui.fit && !ui.compare {
+                ui.want_preview(false);
+            }
+            ui.refit();
+        }
+        (ui.layout, ui.rendered) = (layout, rendered.unwrap_or_default());
         let whole = preview.as_ref().is_some_and(|p| (placement.x, placement.y) == (0, 0) && placement.full == (p.width, p.height));
         if whole {
             (ui.preview, ui.zoomed) = (preview.map(Picture::new), None);
         } else {
             ui.zoomed = preview.map(|p| (Picture::new(p), placement));
         }
-        ui.before = before.map(|b| (Picture::new(b), placement));
+        ui.before = before.map(|(b, placement)| (Picture::new(b), placement));
     }
     if ui.read != Some(app.shell.revision) {
         if let Some(read) =
@@ -251,8 +345,9 @@ pub fn sync(app: &mut FloraStackApp) {
         {
             app.adjust.settings = read;
         }
-        // Any change can matter: the adjustments, or a retouch stroke under them.
-        if app.adjust.read.is_some() {
+        // Any change can matter: the adjustments, or a retouch stroke under them. A drag of the crop's frame doesn't:
+        // the picture under it is the whole output.
+        if app.adjust.read.is_some() && app.adjust.crop_drag.is_none() {
             app.adjust.want_preview(false);
         }
         app.adjust.read = Some(app.shell.revision);
@@ -275,7 +370,7 @@ fn request_preview(app: &mut FloraStackApp) {
     let before = app.adjust.compare && !draft;
     app.adjust.sent = Some(ask);
     let (w, h) = ask.size;
-    let mut params = json!({ "width": w, "height": h, "draft": draft, "overlay": overlay, "before": before });
+    let mut params = json!({ "width": w, "height": h, "draft": draft, "overlay": overlay, "before": before, "uncropped": app.adjust.cropping });
     if let Some([x, y, width, height]) = ask.window {
         params["window"] = json!({ "x": x, "y": y, "width": width, "height": height });
     }
@@ -301,6 +396,128 @@ fn set_mask(app: &mut FloraStackApp, mask: &Mask, key: &str, dragging: bool) {
     }
     app.shell.run_with("adjust.setMask", json!({ "output": output, "mask": mask }), coalesce);
     app.adjust.want_preview(dragging);
+}
+
+/// Turns, mirrors or crops the output with `command` (`adjust.rotate`, `adjust.mirror` or `adjust.crop`) and `params`,
+/// as one undo step, or one for a whole drag; the view follows (see [`view`]).
+fn set_geometry(app: &mut FloraStackApp, command: &str, mut params: florastack_engine::Value, dragging: bool) {
+    let Some(output) = app.adjust.output else { return };
+    params["output"] = json!(output);
+    let coalesce = dragging.then(|| format!("adjust.geometry {}", app.adjust.drags));
+    let placed = app.shell.run_with(command, params, coalesce);
+    if let Some(geometry) = placed.and_then(|p| serde_json::from_value(p["adjustments"]["geometry"].clone()).ok()) {
+        app.adjust.settings.geometry = geometry;
+    }
+    // The crop tool's picture doesn't change with the crop: only its frame does.
+    if !app.adjust.cropping || command != "adjust.crop" {
+        app.adjust.want_preview(dragging);
+    }
+}
+
+/// Turning, mirroring, straightening and cropping the output.
+fn geometry(app: &mut FloraStackApp, ui: &mut egui::Ui) {
+    let Some(size) = app.shell.engine().adjust().map(|v| v.size()) else { return };
+    egui::CollapsingHeader::new(RichText::new(tr("adjust-geometry")).strong()).id_salt("geometry").default_open(true).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (label, tip, turns) in [("adjust-rotate-left", "tip-adjust-rotate-left", -1), ("adjust-rotate-right", "tip-adjust-rotate-right", 1)] {
+                if ui.button(tr(label)).on_hover_text(tr(tip)).clicked() {
+                    set_geometry(app, "adjust.rotate", json!({ "quarterTurns": turns }), false);
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (label, tip, direction) in [
+                ("adjust-mirror-horizontal", "tip-adjust-mirror-horizontal", "horizontal"),
+                ("adjust-mirror-vertical", "tip-adjust-mirror-vertical", "vertical"),
+            ] {
+                if ui.button(tr(label)).on_hover_text(tr(tip)).clicked() {
+                    set_geometry(app, "adjust.mirror", json!({ "direction": direction }), false);
+                }
+            }
+        });
+        straighten(app, ui, size);
+        crop_tool(app, ui, size);
+    });
+}
+
+/// The straighten slider. An angle only ever makes the crop smaller, so each step of a drag starts from the crop as it
+/// was before the drag, not from the last step's.
+fn straighten(app: &mut FloraStackApp, ui: &mut egui::Ui, (width, height): (usize, usize)) {
+    let mut angle = app.adjust.settings.geometry.angle;
+    let slider = egui::Slider::new(&mut angle, -45.0..=45.0).suffix("°").fixed_decimals(1).text(tr("adjust-straighten"));
+    let response = ui.add(slider).on_hover_text(tr("tip-adjust-straighten"));
+    if response.drag_started() {
+        app.adjust.straightening = Some(app.adjust.settings.geometry);
+        app.adjust.drags += 1;
+    }
+    if response.changed() {
+        let start = app.adjust.straightening.unwrap_or(app.adjust.settings.geometry);
+        let turned = start.straightened(angle, width, height);
+        let mut params = json!({ "angle": turned.angle });
+        if let Some(rect) = turned.crop {
+            params["rect"] = json!(rect);
+        }
+        // The button let go of can change the angle once more: still the same drag, and the same undo step.
+        let dragging = app.adjust.straightening.is_some();
+        set_geometry(app, "adjust.crop", params, dragging);
+        app.adjust.want_preview(response.dragged());
+    }
+    if response.drag_stopped() {
+        app.adjust.straightening = None;
+        app.adjust.want_preview(false);
+    }
+}
+
+/// The crop tool: opening and leaving it, the ratio it keeps, and the whole output again.
+fn crop_tool(app: &mut FloraStackApp, ui: &mut egui::Ui, size: (usize, usize)) {
+    if !app.adjust.cropping {
+        if ui.button(tr("adjust-crop")).on_hover_text(tr("tip-adjust-crop")).clicked() {
+            (app.adjust.cropping, app.adjust.compare, app.adjust.picking) = (true, false, false);
+        }
+        return;
+    }
+    let mut picked = None;
+    egui::ComboBox::from_label(tr("adjust-ratio")).selected_text(ratio_label(app.adjust.ratio)).show_ui(ui, |ui| {
+        for ratio in 0..RATIOS.len() {
+            if ui.selectable_label(app.adjust.ratio == ratio, ratio_label(ratio)).clicked() {
+                picked = Some(ratio);
+            }
+        }
+    });
+    if let Some(ratio) = picked {
+        app.adjust.ratio = ratio;
+        if let Some(aspect) = aspect(&app.adjust, size) {
+            set_geometry(app, "adjust.crop", json!({ "aspect": [aspect, 1.0] }), false);
+        }
+    }
+    ui.horizontal(|ui| {
+        if ui.button(tr("adjust-crop-done")).on_hover_text(tr("tip-adjust-crop-done")).clicked() {
+            app.adjust.stop_cropping();
+        }
+        if ui.button(tr("adjust-crop-reset")).on_hover_text(tr("tip-adjust-crop-reset")).clicked() {
+            app.adjust.ratio = 0;
+            set_geometry(app, "adjust.crop", json!({ "whole": true, "angle": 0.0 }), false);
+            app.adjust.want_preview(false);
+        }
+    });
+    ui.weak(tr("adjust-crop-hint"));
+}
+
+/// The ratio of width to height the crop tool keeps, if any, for an output stacked at `size`: upright when the crop is
+/// taller than it is wide now.
+fn aspect(a: &AdjustUi, (width, height): (usize, usize)) -> Option<f64> {
+    #[allow(clippy::cast_precision_loss)] // An image's size.
+    let turned = {
+        let (w, h) = a.settings.geometry.turned_size(width, height);
+        (w as f64, h as f64)
+    };
+    if a.ratio == ORIGINAL {
+        return Some(turned.0 / turned.1.max(1.0));
+    }
+    let (w, h) = RATIOS.get(a.ratio)?.1?;
+    let [left, top, right, bottom] = a.settings.geometry.crop_edges(width, height);
+    let upright = (right - left) * turned.0 < (bottom - top) * turned.1;
+    Some(if upright { h / w } else { w / h })
 }
 
 /// Whether this build runs the AI model (not in the browser).
@@ -392,6 +609,7 @@ pub fn panel(app: &mut FloraStackApp, ui: &mut egui::Ui) {
         app.adjust.want_preview(false);
     }
     ui.separator();
+    geometry(app, ui);
     global(app, ui);
     ui.separator();
     masks(app, ui, output);
@@ -800,9 +1018,18 @@ pub fn view(app: &mut FloraStackApp, ui: &mut egui::Ui) {
     let (pane, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     ui.painter().rect_filled(pane, 0.0, ui.visuals().extreme_bg_color);
     let ppp = ui.ctx().pixels_per_point();
-    let size = app.shell.engine().adjust().map(|v| v.size());
+    let stacked = app.shell.engine().adjust().map(|v| v.size());
+    if let Some(stacked) = stacked {
+        // Turned, cropped, compared or undone: another shape to show, fitted in the view once it is rendered.
+        let target = app.adjust.layout_for(stacked);
+        if app.adjust.target_layout.replace(target).is_some_and(|before| before != target) {
+            let dragging = app.adjust.straightening.is_some();
+            app.adjust.refit();
+            app.adjust.want_preview(dragging);
+        }
+    }
     let shown = if app.adjust.compare { app.adjust.before.is_some() } else { app.adjust.preview.is_some() || app.adjust.zoomed.is_some() };
-    let (Some((width, height)), true) = (size, shown) else {
+    let (Some(stacked), true) = (stacked, shown) else {
         app.adjust.image_rect = None;
         let text = if app.shell.running(&["adjust.open"]) { tr("adjust-opening") } else { tr("adjust-hint") };
         ui.painter().text(pane.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(15.0), ui.visuals().weak_text_color());
@@ -811,8 +1038,14 @@ pub fn view(app: &mut FloraStackApp, ui: &mut egui::Ui) {
         request_preview(app);
         return;
     };
+    // Drawn as the pictures held are, whatever is wanted next.
+    let layout = if app.adjust.compare {
+        Geometry::default().layout(stacked.0, stacked.1)
+    } else {
+        app.adjust.layout.unwrap_or_else(|| app.adjust.layout_for(stacked))
+    };
     #[allow(clippy::cast_precision_loss)] // An image's size.
-    let size = Vec2::new(width as f32, height as f32);
+    let size = Vec2::new(layout.width() as f32, layout.height() as f32);
     navigate(&mut app.adjust, ui, &response, (pane, ppp, size));
     let ask = wanted(&app.adjust, pane.size() * ppp, Some(size), app.viewer.max_side());
     if Some(ask) != app.adjust.wanted {
@@ -853,8 +1086,11 @@ pub fn view(app: &mut FloraStackApp, ui: &mut egui::Ui) {
         label(ui, pane, tr("adjust-before"));
         return;
     }
-    if !a.panning {
-        interact(app, ui, &response, image);
+    let on_screen = OnScreen { rect: image, layout };
+    if app.adjust.cropping {
+        crop(app, ui, &response, &on_screen);
+    } else if !app.adjust.panning {
+        interact(app, ui, &response, &on_screen);
     }
     if app.shell.running(&["adjust.preview"]) || app.adjust.pending.is_some() {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
@@ -950,46 +1186,170 @@ fn label(ui: &egui::Ui, pane: Rect, text: String) {
     painter.galley(back.min + Vec2::splat(4.0), galley, egui::Color32::WHITE);
 }
 
-/// A point of the image, in fractions of its size, on screen.
-fn to_screen(image: Rect, p: [f64; 2]) -> Pos2 {
-    #[allow(clippy::cast_possible_truncation)] // A point on screen.
-    let (x, y) = (p[0] as f32, p[1] as f32);
-    Pos2::new(image.min.x + x * image.width(), image.min.y + y * image.height())
+/// The output as it is drawn: where, and which of its points are there. Points are fractions of the output's width and
+/// height as it was stacked, as masks hold them, wherever turning and cropping it put them.
+struct OnScreen {
+    rect: Rect,
+    layout: Layout,
 }
 
-/// A point on screen, in fractions of the image's size.
-fn to_image(image: Rect, p: Pos2) -> [f64; 2] {
-    [f64::from((p.x - image.min.x) / image.width().max(1.0)), f64::from((p.y - image.min.y) / image.height().max(1.0))]
+impl OnScreen {
+    /// Where a point of the output is on screen.
+    fn screen(&self, p: [f64; 2]) -> Pos2 {
+        let [x, y] = self.layout.to_output(p);
+        #[allow(clippy::cast_possible_truncation)] // A point on screen.
+        let (x, y) = (x as f32, y as f32);
+        Pos2::new(self.rect.min.x + x * self.rect.width(), self.rect.min.y + y * self.rect.height())
+    }
+
+    /// The point of the output at `p` on screen.
+    fn image(&self, p: Pos2) -> [f64; 2] {
+        self.layout.to_source([
+            f64::from((p.x - self.rect.min.x) / self.rect.width().max(1.0)),
+            f64::from((p.y - self.rect.min.y) / self.rect.height().max(1.0)),
+        ])
+    }
+
+    /// The output's width and height as it was stacked, in pixels.
+    #[allow(clippy::cast_precision_loss)] // An image's size.
+    fn stacked(&self) -> (f64, f64) {
+        let (w, h) = self.layout.source();
+        (w as f64, h as f64)
+    }
+
+    /// Points on screen per pixel of the output.
+    #[allow(clippy::cast_precision_loss)] // An image's size.
+    fn scale(&self) -> f32 {
+        self.rect.width() / self.layout.width() as f32
+    }
+
+    /// The long edge of the output as it was stacked, in points on screen: what a brush's size is a fraction of.
+    #[allow(clippy::cast_possible_truncation)] // A size on screen.
+    fn long(&self) -> f32 {
+        let (w, h) = self.stacked();
+        w.max(h) as f32 * self.scale()
+    }
+}
+
+/// The crop tool on the image: the frame, dragged by its corners and sides or whole, with what it leaves out darkened
+/// and lines at its thirds.
+///
+/// The picture held may still be the one from before the tool was opened or the output turned. The frame is drawn only
+/// on one of the whole output, turned as it is now, and dragged only on the very picture the tool shows: on another,
+/// its place and scale would be wrong, and would change under the pointer when the tool's picture comes.
+fn crop(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, image: &OnScreen) {
+    let size = image.layout.source();
+    let geometry = app.adjust.settings.geometry;
+    let held = app.adjust.rendered;
+    if image.layout != held.layout_uncropped(size.0, size.1) || held.orientation() != geometry.orientation() {
+        app.adjust.crop_drag = None;
+        return;
+    }
+    let (w, h) = geometry.turned_size(size.0, size.1);
+    // Fractions of the turned output, whose middle is the picture's at any angle.
+    #[allow(clippy::cast_precision_loss)] // An image's size.
+    let turned = Vec2::new(w as f32, h as f32) * image.scale();
+    let middle = image.rect.center();
+    #[allow(clippy::cast_possible_truncation)] // Points on screen.
+    let screen = |x: f64, y: f64| middle + Vec2::new((x - 0.5) as f32 * turned.x, (y - 0.5) as f32 * turned.y);
+    let fraction = |p: Pos2| [f64::from((p.x - middle.x) / turned.x.max(1.0)) + 0.5, f64::from((p.y - middle.y) / turned.y.max(1.0)) + 0.5];
+    let [left, top, right, bottom] = geometry.crop_edges(size.0, size.1);
+    let frame = Rect::from_min_max(screen(left, top), screen(right, bottom));
+    #[allow(clippy::cast_possible_truncation)] // 0, a half and 1.
+    let grips = CropHandle::GRIPS.map(|(handle, [x, y])| (handle, frame.min + frame.size() * Vec2::new(x as f32, y as f32)));
+    let at = |p: Pos2| {
+        let near = grips.iter().filter(|(_, g)| g.distance(p) <= GRAB).min_by(|a, b| a.1.distance(p).total_cmp(&b.1.distance(p)));
+        near.map(|(handle, _)| *handle).or_else(|| frame.contains(p).then_some(CropHandle::Move))
+    };
+    draw_crop(&ui.painter().with_clip_rect(image.rect.expand(GRAB).intersect(response.rect)), image.rect, frame, &grips.map(|(_, p)| p));
+    if image.layout != geometry.layout_uncropped(size.0, size.1) {
+        app.adjust.crop_drag = None;
+        return;
+    }
+    let pointer = response.interact_pointer_pos().or_else(|| response.hover_pos());
+    if let Some(handle) = app.adjust.crop_drag.map(|d| d.handle).or_else(|| pointer.and_then(at)) {
+        ui.ctx().set_cursor_icon(match handle {
+            CropHandle::TopLeft | CropHandle::BottomRight => egui::CursorIcon::ResizeNwSe,
+            CropHandle::TopRight | CropHandle::BottomLeft => egui::CursorIcon::ResizeNeSw,
+            CropHandle::Top | CropHandle::Bottom => egui::CursorIcon::ResizeVertical,
+            CropHandle::Left | CropHandle::Right => egui::CursorIcon::ResizeHorizontal,
+            CropHandle::Move => egui::CursorIcon::Move,
+        });
+    }
+    if app.adjust.panning {
+        return;
+    }
+    if response.drag_started_by(egui::PointerButton::Primary)
+        && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(pointer)
+    {
+        app.adjust.crop_drag = at(p).map(|handle| CropDrag { handle, grab: fraction(p), start: geometry });
+        app.adjust.drags += 1;
+    }
+    if let (Some(CropDrag { handle, grab, start }), Some(p)) = (app.adjust.crop_drag, pointer)
+        && response.dragged_by(egui::PointerButton::Primary)
+    {
+        let dragged = start.dragged(handle, (grab, fraction(p)), aspect(&app.adjust, size), size);
+        if dragged.crop != geometry.crop {
+            set_geometry(app, "adjust.crop", json!({ "rect": dragged.crop }), true);
+        }
+    }
+    if response.drag_stopped() {
+        app.adjust.crop_drag = None;
+    }
+}
+
+/// The crop's `frame` drawn on the picture at `image`, with its `grips`.
+fn draw_crop(painter: &egui::Painter, image: Rect, frame: Rect, grips: &[Pos2]) {
+    let shade = egui::Color32::from_black_alpha(150);
+    for outside in [
+        Rect::from_min_max(image.min, Pos2::new(image.max.x, frame.min.y)),
+        Rect::from_min_max(Pos2::new(image.min.x, frame.max.y), image.max),
+        Rect::from_min_max(Pos2::new(image.min.x, frame.min.y), Pos2::new(frame.min.x, frame.max.y)),
+        Rect::from_min_max(Pos2::new(frame.max.x, frame.min.y), Pos2::new(image.max.x, frame.max.y)),
+    ] {
+        if outside.is_positive() {
+            painter.rect_filled(outside, 0.0, shade);
+        }
+    }
+    let thin = egui::Stroke::new(1.0, egui::Color32::from_white_alpha(110));
+    for third in [1.0 / 3.0, 2.0 / 3.0] {
+        painter.vline(frame.min.x + frame.width() * third, frame.y_range(), thin);
+        painter.hline(frame.x_range(), frame.min.y + frame.height() * third, thin);
+    }
+    painter.rect_stroke(frame, 0.0, egui::Stroke::new(1.5, egui::Color32::WHITE), egui::StrokeKind::Middle);
+    for grip in grips {
+        let square = Rect::from_center_size(*grip, Vec2::splat(9.0));
+        painter.rect(square, 1.0, egui::Color32::WHITE, egui::Stroke::new(1.0, egui::Color32::from_black_alpha(160)), egui::StrokeKind::Outside);
+    }
 }
 
 /// The selected mask's handles, drawn and dragged; painting its brush; sampling a color.
-fn interact(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, image: Rect) {
+fn interact(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, image: &OnScreen) {
     let Some(mask) = app.adjust.mask().cloned() else { return };
-    let long = image.width().max(image.height());
-    let painter = ui.painter().with_clip_rect(image.intersect(response.rect));
+    let (width, height) = image.stacked();
+    let long = width.max(height);
+    let painter = ui.painter().with_clip_rect(image.rect.intersect(response.rect));
     let mut handles: Vec<(Handle, Pos2)> = Vec::new();
     for (i, c) in mask.components.iter().enumerate() {
         match &c.shape {
             Shape::Linear { start, end } => {
-                let (a, b) = (to_screen(image, *start), to_screen(image, *end));
+                let (a, b) = (image.screen(*start), image.screen(*end));
                 painter.line_segment([a, b], egui::Stroke::new(1.5, egui::Color32::WHITE));
                 handles.extend([(Handle::Start(i), a), (Handle::End(i), b)]);
             }
             Shape::Radial { center, radius_x, radius_y, angle, .. } => {
-                let c0 = to_screen(image, *center);
-                #[allow(clippy::cast_possible_truncation)] // Sizes on screen.
-                let (rx, ry, turn) = ((*radius_x as f32) * long, (*radius_y as f32) * long, (*angle as f32).to_radians());
-                let (s, co) = turn.sin_cos();
-                let at = |u: f32, v: f32| c0 + Vec2::new(u * co - v * s, u * s + v * co);
+                // In the output's own pixels, turned and mirrored with it.
+                let (rx, ry) = (*radius_x * long, *radius_y * long);
+                let (s, co) = angle.to_radians().sin_cos();
+                let at = |u: f64, v: f64| image.screen([center[0] + (u * co - v * s) / width, center[1] + (u * s + v * co) / height]);
                 let points: Vec<Pos2> = (0..=64)
                     .map(|k| {
-                        #[allow(clippy::cast_precision_loss)] // A small count.
-                        let t = k as f32 / 64.0 * std::f32::consts::TAU;
+                        let t = f64::from(k) / 64.0 * std::f64::consts::TAU;
                         at(rx * t.cos(), ry * t.sin())
                     })
                     .collect();
                 painter.add(egui::Shape::line(points, egui::Stroke::new(1.5, egui::Color32::WHITE)));
-                handles.extend([(Handle::Center(i), c0), (Handle::RadiusX(i), at(rx, 0.0)), (Handle::RadiusY(i), at(0.0, ry))]);
+                handles.extend([(Handle::Center(i), image.screen(*center)), (Handle::RadiusX(i), at(rx, 0.0)), (Handle::RadiusY(i), at(0.0, ry))]);
             }
             _ => {}
         }
@@ -1013,8 +1373,7 @@ fn interact(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, i
         && response.dragged_by(egui::PointerButton::Primary)
     {
         let mut m = mask.clone();
-        let point = to_image(image, p);
-        move_handle(&mut m, handle, point, image);
+        move_handle(&mut m, handle, image.image(p), (width, height));
         set_mask(app, &m, "handle", true);
         return;
     }
@@ -1040,7 +1399,7 @@ fn interact(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, i
         && let Some(p) = at
     {
         a.picking = false;
-        let [x, y] = to_image(image, p);
+        let [x, y] = image.image(p);
         let sampled = app.shell.run("adjust.sampleColor", json!({ "x": x, "y": y }));
         if let Some(color) = sampled.and_then(|s| serde_json::from_value::<[f64; 3]>(s["color"].clone()).ok()) {
             let mut m = mask.clone();
@@ -1054,16 +1413,16 @@ fn interact(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, i
 }
 
 /// The selected mask's AI clicks, drawn; a click adds one and asks the model again (`adjust.select`, with every click).
-fn select_by_clicks(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, (image, at): (Rect, Option<Pos2>), mask: &Mask) {
+fn select_by_clicks(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, (image, at): (&OnScreen, Option<Pos2>), mask: &Mask) {
     let clicks: Vec<Click> = mask
         .components
         .iter()
         .find_map(|c| if let Shape::Object { clicks, .. } = &c.shape { Some(clicks.clone()) } else { None })
         .unwrap_or_default();
-    let painter = ui.painter().with_clip_rect(image.intersect(response.rect));
+    let painter = ui.painter().with_clip_rect(image.rect.intersect(response.rect));
     for c in &clicks {
         let color = if c.include { egui::Color32::from_rgb(40, 200, 90) } else { egui::Color32::from_rgb(230, 40, 40) };
-        painter.circle(to_screen(image, c.at), 5.0, color, egui::Stroke::new(1.5, egui::Color32::WHITE));
+        painter.circle(image.screen(c.at), 5.0, color, egui::Stroke::new(1.5, egui::Color32::WHITE));
     }
     if at.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -1078,7 +1437,7 @@ fn select_by_clicks(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Res
         if clicks.is_empty() && leave_out {
             return;
         }
-        clicks.push(Click { at: to_image(image, p), include: !leave_out });
+        clicks.push(Click { at: image.image(p), include: !leave_out });
         clicks.truncate(florastack_engine::adjust::MAX_CLICKS);
         app.shell.run("adjust.select", json!({ "mask": mask.id, "clicks": clicks }));
         app.adjust.ai_pending = None;
@@ -1087,9 +1446,9 @@ fn select_by_clicks(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Res
 
 /// Painting the selected mask's brush: its circle under the pointer, the stroke drawn as the pointer drags, and the
 /// stroke sent (`adjust.stroke`) when the button is let go or the image clicked.
-fn paint(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, (image, at): (Rect, Option<Pos2>), mask: u32) {
-    let long = image.width().max(image.height());
-    let painter = ui.painter().with_clip_rect(image.intersect(response.rect));
+fn paint(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, (image, at): (&OnScreen, Option<Pos2>), mask: u32) {
+    let long = image.long();
+    let painter = ui.painter().with_clip_rect(image.rect.intersect(response.rect));
     let a = &mut app.adjust;
     if let Some(p) = at {
         #[allow(clippy::cast_possible_truncation)] // A radius on screen.
@@ -1100,11 +1459,11 @@ fn paint(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, (ima
     if response.dragged_by(egui::PointerButton::Primary)
         && let Some(p) = at
     {
-        let point = to_image(image, p);
+        let point = image.image(p);
         if a.stroke.last().is_none_or(|l| (l[0] - point[0]).hypot(l[1] - point[1]) >= 0.002) {
             a.stroke.push(point);
         }
-        let points: Vec<Pos2> = a.stroke.iter().map(|q| to_screen(image, *q)).collect();
+        let points: Vec<Pos2> = a.stroke.iter().map(|q| image.screen(*q)).collect();
         painter.add(egui::Shape::line(points, egui::Stroke::new(1.5, egui::Color32::from_rgb(230, 40, 40))));
     }
     let let_go = response.drag_stopped_by(egui::PointerButton::Primary) && !a.stroke.is_empty();
@@ -1113,7 +1472,7 @@ fn paint(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, (ima
         if a.stroke.is_empty()
             && let Some(p) = at
         {
-            a.stroke.push(to_image(image, p));
+            a.stroke.push(image.image(p));
         }
         let stroke =
             Stroke { points: std::mem::take(&mut a.stroke), size: a.brush_size, feather: a.brush_feather, flow: a.brush_flow, erase: a.erase };
@@ -1124,10 +1483,9 @@ fn paint(app: &mut FloraStackApp, ui: &egui::Ui, response: &egui::Response, (ima
     }
 }
 
-/// Moves `handle` of `mask` to `point` (fractions of the image), for an image drawn in `image` on screen.
-fn move_handle(mask: &mut Mask, handle: Handle, point: [f64; 2], image: Rect) {
+/// Moves `handle` of `mask` to `point` (fractions of the output as it was stacked), for an output of `w` x `h` pixels.
+fn move_handle(mask: &mut Mask, handle: Handle, point: [f64; 2], (w, h): (f64, f64)) {
     let clamp = |p: [f64; 2]| p.map(|v| v.clamp(-1.0, 2.0));
-    let (w, h) = (f64::from(image.width()), f64::from(image.height()));
     let long = w.max(h).max(1.0);
     let index = match handle {
         Handle::Start(i) | Handle::End(i) | Handle::Center(i) | Handle::RadiusX(i) | Handle::RadiusY(i) => i,

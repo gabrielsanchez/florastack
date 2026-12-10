@@ -1,14 +1,17 @@
 adjust.addMask
 adjust.close
+adjust.crop
 adjust.describe
 adjust.get
 adjust.mapDepth
+adjust.mirror
 adjust.model
 adjust.moveMask
 adjust.open
 adjust.preview
 adjust.removeMask
 adjust.reset
+adjust.rotate
 adjust.sampleColor
 adjust.select
 adjust.set
