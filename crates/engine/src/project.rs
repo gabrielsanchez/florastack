@@ -372,10 +372,17 @@ pub enum Stale {
 const FRAMING_KEY: &str = "framing";
 const ORDER_KEYS: [&str; 2] = ["automatic_order", "reverse_order"];
 
-/// `settings` as data, without `keys`.
+/// The settings that still matter with alignment turned off (`enabled`), when the frames are used as shot: the
+/// estimates' terms, limits and flags don't.
+const AS_SHOT_KEYS: [&str; 5] = ["enabled", "detect_defects", FRAMING_KEY, ORDER_KEYS[0], ORDER_KEYS[1]];
+
+/// `settings` as data, without `keys`, and with alignment turned off without the settings that don't apply then.
 fn settings_without(settings: &AlignSettings, keys: &[&str]) -> Result<Value, ProjectDataError> {
     let mut data = to_data("alignment settings", settings)?;
     if let Some(map) = data.as_object_mut() {
+        if !settings.enabled {
+            map.retain(|key, _| AS_SHOT_KEYS.contains(&key.as_str()));
+        }
         for key in keys {
             map.remove(*key);
         }

@@ -264,6 +264,22 @@ impl Shell {
         done
     }
 
+    /// The job of command `name` that is queued or running, or else a new one started with `params`; none when it
+    /// can't start, which is shown as [`Shell::run`] shows it.
+    pub fn join_or_start(&mut self, name: &str, params: Value) -> Option<JobId> {
+        if let Some(job) = self.jobs.values().find(|j| !j.state.is_finished() && j.command == name) {
+            return Some(job.id);
+        }
+        match self.dispatch(name, params) {
+            Ok(Dispatched::Started(job)) => Some(job),
+            Ok(Dispatched::Done(_)) => None,
+            Err(e) => {
+                self.failed(name, &e);
+                None
+            }
+        }
+    }
+
     /// Whether a job of one of `commands` is queued or running.
     pub fn running(&self, commands: &[&str]) -> bool {
         self.jobs.values().any(|j| !j.state.is_finished() && commands.contains(&j.command.as_str()))

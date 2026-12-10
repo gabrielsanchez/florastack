@@ -1,8 +1,8 @@
 //! The alignment commands on synthetic stacks written as frame files: `align.run` orders the stack from its narrow
 //! end, flags the frames focused off the scene, and records the run in the project, as one undo step that survives a
 //! save; `align.info` frames the stored alignment three ways; `align.sortByScale` restores a shuffled stack and is
-//! undone whole; `align.setMaster` makes a frame the master, rebasing the stored alignment; and stacks that can't be
-//! aligned change nothing.
+//! undone whole; `align.setMaster` makes a frame the master, rebasing the stored alignment; stacks that can't be
+//! aligned change nothing; and with alignment turned off the frames are used as shot.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
@@ -414,4 +414,78 @@ fn a_master_chosen_by_hand_is_kept_by_every_alignment_and_a_stored_one_is_rebase
     assert_eq!(state(&engine), unchanged, "the same choice again changes nothing");
     run(&mut engine, "edit.undo", "{}");
     assert_eq!(info(&mut engine)["run"]["master"].as_u64(), Some(ids[4]));
+}
+
+#[test]
+fn alignment_turned_off_uses_the_frames_as_shot() {
+    let dir = TempDir::new("align-as-shot");
+    // A breathing stack, 1% larger every frame: aligned, the last frame would be the narrow end and the master.
+    let files = synthetic_frames(dir.path(), "stack", 160, 120, &breathing(5, 0.01, None, 7));
+    let (mut engine, ids) = project_with(dir.path(), &files);
+    run(&mut engine, "align.set", r#"{ "enabled": false }"#);
+    assert_eq!(run(&mut engine, "align.get", "{}")["settings"]["enabled"], false);
+    let before = state(&engine);
+    let shot = run(&mut engine, "align.run", "{}");
+    println!("{shot}");
+    assert_eq!(
+        (&shot["asShot"], shot["master"].as_u64(), &shot["start"], &shot["narrowEnd"]),
+        (&json!(true), Some(ids[0]), &json!("first"), &Value::Null)
+    );
+    assert_eq!(ids_of(&shot["order"]), ids);
+    for key in ["outOfFocus", "moved", "offTrend", "rejected", "outOfOrder"] {
+        assert_eq!(shot[key], json!([]), "{key}: {shot}");
+    }
+    // One undo step.
+    let after = state(&engine);
+    run(&mut engine, "edit.undo", "{}");
+    assert_eq!(state(&engine), before);
+    run(&mut engine, "edit.redo", "{}");
+    assert_eq!(state(&engine), after);
+
+    // Every frame at the identity, with gain 1, and the whole frame whatever the framing.
+    let info = run(&mut engine, "align.info", "{}");
+    let r = &info["run"];
+    assert_eq!((&r["stale"], &r["settings"]["enabled"]), (&json!([]), &json!(false)), "{info}");
+    for f in r["frames"].as_array().unwrap() {
+        assert_eq!((&f["transform"], &f["gain"], &f["flags"]), (&json!([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), &json!(1.0), &json!([])), "{f}");
+    }
+    for f in r["framings"].as_array().unwrap() {
+        assert_eq!((&f["width"], &f["height"]), (&json!(160), &json!(120)), "{f}");
+    }
+    let listed = run(&mut engine, "project.frames", "{}");
+    assert!(listed["frames"].as_array().unwrap().iter().all(|f| f["aligned"] == true && f["preview"] == true), "{listed}");
+
+    // Stacked as shot: nothing warped, so every frame covers the whole canvas.
+    let stacked = run(&mut engine, "stack.average", r#"{ "name": "As shot", "radius": 1.0, "smoothing": 1.0 }"#);
+    assert_eq!((stacked["width"].as_u64(), stacked["height"].as_u64(), stacked["uncovered"].as_u64()), (Some(160), Some(120), Some(0)), "{stacked}");
+
+    // The estimates' settings don't apply as shot, and changing them leaves the run fitting; the order does apply.
+    run(&mut engine, "align.set", r#"{ "max_shift": 2.0, "rotation": false, "min_score": 0.9 }"#);
+    assert_eq!(run(&mut engine, "align.info", "{}")["run"]["stale"], json!([]));
+    run(&mut engine, "align.set", r#"{ "reverse_order": true }"#);
+    assert_eq!(run(&mut engine, "align.info", "{}")["run"]["stale"], json!(["order"]));
+    let reordered = run(&mut engine, "align.run", "{}");
+    assert_eq!((&reordered["reordered"], &reordered["asShot"], reordered["master"].as_u64()), (&json!(true), &json!(true), Some(ids[4])));
+
+    // Turning alignment on (back at the defaults) makes the run stale, and aligning measures the breathing.
+    run(&mut engine, "align.reset", "{}");
+    assert_eq!(run(&mut engine, "align.info", "{}")["run"]["stale"], json!(["settings"]));
+    let aligned = run(&mut engine, "align.run", "{}");
+    assert_eq!((&aligned["asShot"], aligned["master"].as_u64(), &aligned["narrowEnd"]), (&json!(false), Some(ids[4]), &json!("last")));
+
+    // Sorting by scale needs alignment.
+    run(&mut engine, "align.set", r#"{ "enabled": false }"#);
+    let e = engine.dispatch_json("align.sortByScale", "{}").unwrap_err();
+    assert!(e.code() == "unavailable" && e.to_string().contains("alignment is turned off"), "{e}");
+
+    // Frames of different sizes can't be used as shot either: the odd one is named.
+    let mut files = synthetic_frames(dir.path(), "same", 160, 120, &breathing(3, 0.0, None, 8));
+    files.extend(synthetic_frames(dir.path(), "odd", 100, 80, &breathing(1, 0.0, None, 9)));
+    let (mut engine, ids) = project_with(&dir.path().join("sizes"), &files);
+    run(&mut engine, "align.set", r#"{ "enabled": false }"#);
+    let job = common::job_of(engine.dispatch_json("align.run", "{}").unwrap());
+    let e = engine.wait(job).unwrap_err();
+    assert_eq!(e.code(), "unavailable", "{e}");
+    assert!(e.to_string().contains(&format!("frame {}", ids[3])) && e.to_string().contains("100x80"), "{e}");
+    assert!(engine.project().unwrap().alignment.is_none());
 }

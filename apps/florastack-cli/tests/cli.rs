@@ -321,6 +321,20 @@ fn slab_preset_and_explicit_options_reach_the_engine() {
 }
 
 #[test]
+fn no_align_stacks_the_frames_as_shot() {
+    let dir = TempDir::new().unwrap();
+    frames(dir.path());
+    let output = cli(dir.path()).args(["stack", "input photos", "--out", "as-shot.tif", "--no-align"]).assert().success().get_output().clone();
+    let result = json_output(&output);
+    check_image(&dir.path().join("as-shot.tif"));
+    let project = result["project"].as_str().unwrap();
+    let response = cli(dir.path()).args(["run", project, "--cmd", "align.info"]).assert().success().get_output().clone();
+    let info = &lines(&response.stdout)[0]["result"]["run"];
+    assert_eq!(info["settings"]["enabled"], false, "{info}");
+    assert!(info["frames"].as_array().unwrap().iter().all(|f| f["transform"] == json!([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])), "{info}");
+}
+
+#[test]
 fn run_commands_are_ordered_and_changes_are_saved() {
     let dir = TempDir::new().unwrap();
     cli(dir.path()).args(["project", "new", "Bee"]).assert().success();
@@ -475,6 +489,7 @@ fn invalid_inputs_and_parameters_have_documented_exit_codes() {
     for args in [
         vec!["stack", "missing.png", "--out", "result.tif", "--slab", "2:2"],
         vec!["stack", "missing.png", "--out", "result.tif", "--align", "shfit"],
+        vec!["stack", "missing.png", "--out", "result.tif", "--align", "shift", "--no-align"],
         vec!["stack", "missing.png", "--out", "result.tif", "--depth", "8"],
     ] {
         let output = cli(dir.path()).args(args).arg("--json-progress").assert().code(2).get_output().clone();

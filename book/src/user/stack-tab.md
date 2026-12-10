@@ -7,7 +7,7 @@ Changing a stacking setting renders a quarter-size preview once the frames are a
 ## Workflow
 
 1. **Frames.** Drop photos or a folder of them on the window, or use **Add frames**. RAW files, DNG, TIFF, JPEG and PNG work.
-2. **Align.** Alignment finds how each frame moved, turned and changed scale against its neighbor, and corrects it. Each frame in the list then shows how well it matched (from 0 to 1, with a bar), whether it is the master frame the others are aligned to, and whether it was rejected; its tooltip gives the correction. Frames flagged as out of focus, moved or past a limit are worth a look: untick a frame to leave it out, and align again after changing which frames are in.
+2. **Align.** Alignment finds how each frame moved, turned and changed scale against its neighbor, and corrects it. Each frame in the list then shows how well it matched (from 0 to 1, with a bar), whether it is the master frame the others are aligned to, and whether it was rejected; its tooltip gives the correction. Frames flagged as out of focus, moved or past a limit are worth a look: untick a frame to leave it out, and align again after changing which frames are in. Alignment is optional: untick **Align frames** to stack the frames as shot ([Skipping alignment](#skipping-alignment)).
 3. **Stack.** **Preview** shows a quarter-size version; **Stack frames** makes the full-size output. With the depth-map method, the contrast threshold comes first.
 
 ## Method
@@ -25,6 +25,17 @@ How large an area, in pixels of the full-size frames, sharpness is measured over
 ## Smoothing
 
 How gradually the result moves from one frame to the next, in pixels. Raise it to hide seams and halos where the sharp frame changes; lower it when fine detail looks smeared. The pyramid and wavelet methods have no smoothing.
+
+## Skipping alignment
+
+**Align frames**, on by default, aligns the frames before they are stacked. Untick it to stack them as shot, when they need no alignment:
+
+- frames already aligned by other software, or exported aligned from a previous stack;
+- frames shot with a camera and subject that didn't move, through a lens that doesn't breathe (whose magnification doesn't change as it focuses), such as a microscope's focus stage.
+
+With alignment off, **Align** becomes **Check frames**: it reads every frame, to check that they all have the same size and to make the filmstrip's previews, but corrects nothing: no shift, scale, rotation, brightness or color, and no frame is flagged or rejected. You don't have to press it: **Preview** and **Stack frames** check the frames first when they need to. The processing order, the master frame, the framing and the dust and hot pixel mask still apply; the corrections and their limits under **Alignment** and **Advanced** don't, and are greyed out.
+
+Frames that needed aligning come out blurred, doubled or fringed at the edges when stacked as shot: tick **Align frames** again and stack again. Turning it on or off needs a new alignment, which the tab says. A preset can turn alignment off too (`[align]` `enabled = false`), for [batch runs and watch folders](batch-and-watch.md).
 
 ## Alignment
 

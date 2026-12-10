@@ -29,6 +29,9 @@ Each frame in the list then shows how well it matched its neighbor, from 0 to 1.
 everywhere. Frames flagged **out of focus** (the blurred ones at the ends), **moved** or **low score** are worth a
 look; untick a frame to leave it out, and align again.
 
+Frames that are aligned already, by other software or because nothing moved while they were shot, can skip this step:
+untick **Align frames** and they are stacked as shot ([Skipping alignment](stack-tab.md#skipping-alignment)).
+
 ## 3. Stack
 
 The Stack tab's method is **Pyramid** by default, the best all-rounder. As soon as the frames are aligned, a

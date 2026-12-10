@@ -57,9 +57,10 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
         CommandSpec::query(
             Meta::new("align.get", "Alignment settings", "The stack's alignment, ordering, framing and focus settings.")
                 .help(
-                    "Every setting, with the keys the preferences don't set at their defaults: which terms are corrected \
-                     and their limits, the processing order (`automatic_order`, `reverse_order`), the output's \
-                     framing (`narrow`, `wide` or `common`) and the out-of-focus threshold (`min_sharp_fraction`).",
+                    "Every setting, with the keys the preferences don't set at their defaults: whether the frames are \
+                     aligned at all (`enabled`), which terms are corrected and their limits, the processing order \
+                     (`automatic_order`, `reverse_order`), the output's framing (`narrow`, `wide` or `common`) and the \
+                     out-of-focus threshold (`min_sharp_fraction`).",
                 )
                 .requires(Requires::Project),
             get,
@@ -77,6 +78,7 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
                     r#"{ "framing": "wide" }"#,
                     r#"{ "rotation": false, "brightness": false }"#,
                     r#"{ "automatic_order": false, "reverse_order": true, "min_sharp_fraction": 0.005 }"#,
+                    r#"{ "enabled": false }"#,
                 ]),
             set,
         ),
@@ -98,8 +100,12 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
                      order of focus: `align.sortByScale` puts them in order, and until then narrow framing may keep \
                      the field of view of a frame that isn't the narrowest. When only the processing order's settings \
                      changed since the last run (`automatic_order`, `reverse_order`), no frame is read: the stored \
-                     alignment is ordered again. Runs as a job; the alignment is recorded in one undo step when it \
-                     ends, or not at all when it is cancelled.",
+                     alignment is ordered again. With alignment turned off (`align.set` with `enabled: false`), the \
+                     frames are used as shot: every frame is read, to check that they all have the same size and to \
+                     make its preview, but nothing is estimated, flagged or rejected, and every frame's transform is \
+                     the identity and its gain 1 (the result's `asShot`); the order, the master and the framing apply \
+                     as for any run. Runs as a job; the alignment is recorded in one undo step when it ends, or not at \
+                     all when it is cancelled.",
                 )
                 .undoable(),
             Lane::Heavy,
@@ -117,8 +123,8 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
                      pass aligns the frames as they are, to measure their scales; the frames are then sorted by scale, \
                      in the direction that keeps the stack's present trend, and aligned again in that order, as \
                      `align.run` does. Disabled frames keep their places in the list. Fails, changing nothing, when \
-                     the scales differ too little to sort by. Runs as a job, which reads every frame twice, or once \
-                     when the project holds an alignment of these frames that still fits it (`align.info` has no \
+                     the scales differ too little to sort by, or when alignment is turned off. Runs as a job, which \
+                     reads every frame twice, or once when the project holds an alignment of these frames that still fits it (`align.info` has no \
                      `stale`) and has their scales, none rejected; the new order and the alignment are one undo step.",
             )
             .undoable(),
@@ -506,14 +512,42 @@ impl Plan {
                 _ => aligner.add_prepared(ready, ctx).map(drop).map_err(|e| self.frame_error(i, e))?,
             }
             if previews {
-                let frame = self.frames.get(i).ok_or_else(|| self.internal())?;
-                let mask = self.mask_ref.as_ref().or(self.detected.as_ref().map(|(r, _)| r));
-                let key = preview_key(frame, &self.develop_settings, self.reader.develop(), mask)?;
-                let reference = write_frame_preview(&self.cache, frame.id(), &image, key)?;
-                self.previews.push((frame.id(), reference));
+                self.write_preview(i, &image)?;
             }
         }
         Ok(aligner.finish()?)
+    }
+
+    /// Writes the preview of the `i`-th frame, read as `image`, for the commit to record.
+    fn write_preview(&mut self, i: usize, image: &Image<f32>) -> Result<(), CommandError> {
+        let frame = self.frames.get(i).ok_or_else(|| self.internal())?;
+        let mask = self.mask_ref.as_ref().or(self.detected.as_ref().map(|(r, _)| r));
+        let key = preview_key(frame, &self.develop_settings, self.reader.develop(), mask)?;
+        let reference = write_frame_preview(&self.cache, frame.id(), image, key)?;
+        self.previews.push((frame.id(), reference));
+        Ok(())
+    }
+
+    /// Reads the frames from the `from`-th on, inpainted, as alignment turned off uses them (as shot): checks that
+    /// each has the size `size`, or the first one read's when that is `None`, and writes its preview. Returns that size.
+    fn read_as_shot(&mut self, ctx: &JobContext, from: usize, size: Option<(usize, usize)>) -> Result<(usize, usize), CommandError> {
+        let mut size = size;
+        let count = self.ids.len();
+        for i in from..count {
+            ctx.checkpoint()?;
+            let image = self.read(i)?;
+            let (width, height) = (image.width(), image.height());
+            match size {
+                Some((expected_width, expected_height)) if (width, height) != (expected_width, expected_height) => {
+                    return Err(self.frame_error(i, AlignError::FrameSize { index: i, width, height, expected_width, expected_height }));
+                }
+                Some(_) => {}
+                None => size = Some((width, height)),
+            }
+            self.write_preview(i, &image)?;
+            ctx.step((i - from) as u64 + 1, (count - from) as u64)?;
+        }
+        size.ok_or_else(|| self.internal())
     }
 
     /// The commit of a run that aligned the frames `ids` (in that order) as `alignment`: records it, with the frames
@@ -538,6 +572,7 @@ impl Plan {
             frame_order: None,
             out_of_order: frames_out_of_place(&rebased).into_iter().filter_map(id).collect(),
             reordered: false,
+            as_shot: !self.settings.enabled,
         };
         let made = made_from(&self.develop_settings, self.reader.develop(), self.mask_ref.as_ref().or(self.detected.as_ref().map(|(r, _)| r)))?;
         let develop = match self.resolved_develop() {
@@ -647,6 +682,9 @@ struct Aligned {
     /// Whether the stored alignment was only ordered again, no frame read: the processing order's settings alone had
     /// changed since it was made.
     reordered: bool,
+    /// Whether alignment is turned off (the `enabled` setting), and the frames are used as shot: every transform is
+    /// the identity and every gain 1.
+    as_shot: bool,
 }
 
 /// What an alignment job reads, and its commit changes: the frame list, the development, the alignment (with the
@@ -704,6 +742,7 @@ fn reorder_job<T: Serialize + Send + 'static>(
         frame_order: None,
         out_of_order: frames_out_of_place(&rebased).into_iter().filter_map(id).collect(),
         reordered: true,
+        as_shot: !settings.enabled,
     };
     let narrow = order.narrow_frame.filter(|&i| rebased.frames.get(i).is_some_and(|f| f.status != Status::Rejected));
     let canvas = rebased.canvas(settings.framing, narrow).ok();
@@ -798,6 +837,9 @@ fn run(session: &Session, _: NoParams) -> Result<JobPlan<Aligned>, CommandError>
         return Ok(job);
     }
     let mut plan = Plan::new(session, "align.run", 1)?;
+    if !plan.settings.enabled {
+        return Ok(as_shot(plan));
+    }
     let stages = stages(&plan, &[("Aligning frames", 1.0)]);
     let job = JobPlan::new(move |ctx| {
         let mut stage = 0;
@@ -816,13 +858,49 @@ fn run(session: &Session, _: NoParams) -> Result<JobPlan<Aligned>, CommandError>
     Ok(job.stages(&stages).locks(locks()))
 }
 
+/// `align.run` with alignment turned off: reads every frame, to check that they all have the same size and to write
+/// their previews, and records them as shot (`StackAlignment::as_shot`), ordered and framed as any run is.
+fn as_shot(mut plan: Plan) -> JobPlan<Aligned> {
+    let stages = stages(&plan, &[("Checking frames", 1.0)]);
+    let job = JobPlan::new(move |ctx| {
+        let mut stage = 0;
+        if plan.detects() {
+            ctx.stage(stage);
+            stage += 1;
+        }
+        plan.defects(ctx)?;
+        ctx.stage(stage);
+        let (width, height) = plan.read_as_shot(ctx, 0, None)?;
+        let alignment = StackAlignment::as_shot(plan.ids.len(), 0, width, height)?;
+        let ids = plan.ids.clone();
+        plan.commit(ids, &alignment, false)
+    });
+    job.stages(&stages).locks(locks())
+}
+
+/// What a watch job's capture has aligned so far: the frames, in order, with the aligner that extends them, or with
+/// their size when alignment is turned off and they are used as shot.
+#[cfg(not(target_arch = "wasm32"))]
+enum Capture {
+    Aligning(Vec<FrameId>, Box<StackAligner>),
+    AsShot(Vec<FrameId>, (usize, usize)),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Capture {
+    fn ids(&self) -> &[FrameId] {
+        match self {
+            Capture::Aligning(ids, _) | Capture::AsShot(ids, _) => ids,
+        }
+    }
+}
+
 /// An additional command installed only in a watch job's private engine. Its registry owns the capture state,
 /// so independent captures never share a chain. Project changes still use the same alignment commit as `align.run`.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn capture_spec() -> CommandSpec {
     use std::sync::{Arc, Mutex};
-    type Capture = Option<(Vec<FrameId>, StackAligner)>;
-    let capture: Arc<Mutex<Capture>> = Arc::new(Mutex::new(None));
+    let capture: Arc<Mutex<Option<Capture>>> = Arc::new(Mutex::new(None));
     CommandSpec::job(
         Meta::new("watch.align", "Align arriving frames", "Extends this capture's alignment with its newly ingested frames.").undoable(),
         Lane::Heavy,
@@ -832,14 +910,27 @@ pub(super) fn capture_spec() -> CommandSpec {
             Ok(JobPlan::new(move |ctx| {
                 let mut guard = capture.lock().map_err(|_| plan.internal())?;
                 let mut state = guard.take();
-                if state.as_ref().is_some_and(|(ids, _)| !plan.ids.starts_with(ids)) {
+                // A capture of other frames, or made with alignment on and now off or the other way, starts again.
+                let fits = |state: &Capture| plan.ids.starts_with(state.ids()) && matches!(state, Capture::AsShot(..)) != plan.settings.enabled;
+                if state.as_ref().is_some_and(|state| !fits(state)) {
                     state = None;
                 }
-                let (mut ids, mut aligner) = match state {
-                    Some(state) => state,
-                    None => (Vec::new(), StackAligner::new(&plan.settings, 1, 0)?),
-                };
                 plan.load_mask()?;
+                if !plan.settings.enabled {
+                    let (from, size) = match state {
+                        Some(Capture::AsShot(ids, size)) => (ids.len(), Some(size)),
+                        _ => (0, None),
+                    };
+                    let (width, height) = plan.read_as_shot(ctx, from, size)?;
+                    let ids = plan.ids.clone();
+                    let alignment = StackAlignment::as_shot(ids.len(), 0, width, height)?;
+                    *guard = Some(Capture::AsShot(ids.clone(), (width, height)));
+                    return plan.commit(ids, &alignment, false);
+                }
+                let (mut ids, mut aligner) = match state {
+                    Some(Capture::Aligning(ids, aligner)) => (ids, aligner),
+                    _ => (Vec::new(), Box::new(StackAligner::new(&plan.settings, 1, 0)?)),
+                };
                 aligner.set_defects(plan.mask.clone());
                 for i in ids.len()..plan.ids.len() {
                     ctx.checkpoint()?;
@@ -855,7 +946,7 @@ pub(super) fn capture_spec() -> CommandSpec {
                     ids.push(frame.id());
                 }
                 let alignment = aligner.snapshot()?;
-                *guard = Some((ids.clone(), aligner));
+                *guard = Some(Capture::Aligning(ids.clone(), aligner));
                 plan.commit(ids, &alignment, false)
             })
             .stages(&[("Aligning arriving frames", 1.0)])
@@ -884,6 +975,11 @@ fn known_order(session: &Session, ids: &[FrameId]) -> Result<Option<Vec<usize>>,
 
 fn sort_by_scale(session: &Session, _: NoParams) -> Result<JobPlan<Aligned>, CommandError> {
     let mut plan = Plan::new(session, "align.sortByScale", 2)?;
+    if !plan.settings.enabled {
+        return Err(session.unavailable(
+            "sorting by scale measures each frame's magnification by aligning it, and alignment is turned off: turn it on with `align.set` (`enabled`), or order the frames by hand with `project.moveFrames`",
+        ));
+    }
     let known = known_order(session, &plan.ids)?;
     let passes: &[(&str, f32)] = if known.is_some() { &[("Aligning frames", 1.0)] } else { &[("Measuring scales", 0.5), ("Aligning frames", 0.5)] };
     let stages = stages(&plan, passes);

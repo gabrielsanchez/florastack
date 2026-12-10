@@ -174,10 +174,14 @@ fn stack(client: &mut Client, args: &StackArgs, cleanup: Cleanup) -> Result<(), 
     let mut align = json!({});
     if let Some(terms) = &args.align {
         align = json!({
+            "enabled": true,
             "shift_x": terms.contains(&AlignTerm::Shift), "shift_y": terms.contains(&AlignTerm::Shift),
             "scale": terms.contains(&AlignTerm::Scale), "rotation": terms.contains(&AlignTerm::Rotation),
             "brightness": terms.contains(&AlignTerm::Brightness), "white_balance": terms.contains(&AlignTerm::WhiteBalance)
         });
+    }
+    if args.no_align {
+        align["enabled"] = json!(false);
     }
     if let Some(crop) = args.crop {
         align["framing"] = json!(crop.name());

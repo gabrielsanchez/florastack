@@ -31,7 +31,14 @@ const MEASURING_RESOLUTION: u32 = 1024;
 
 /// The settings of the measuring pass, from the stack's settings: see the module documentation.
 pub fn measuring_settings(settings: &AlignSettings) -> AlignSettings {
-    AlignSettings { scale: true, reject: false, refine: false, resolution: settings.resolution.min(MEASURING_RESOLUTION), ..settings.clone() }
+    AlignSettings {
+        enabled: true,
+        scale: true,
+        reject: false,
+        refine: false,
+        resolution: settings.resolution.min(MEASURING_RESOLUTION),
+        ..settings.clone()
+    }
 }
 
 /// A frame is out of place when its scale is on the wrong side of a neighbor's by enough to move a frame's corner by

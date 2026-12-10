@@ -158,6 +158,27 @@ pub struct StackAlignment {
 }
 
 impl StackAlignment {
+    /// The alignment of `frames` frames of `width` x `height` pixels used as shot, as a run with alignment turned off
+    /// records it ([`AlignSettings::enabled`]): every transform the identity and every gain 1, frame `master` the
+    /// master and every other frame aligned to it with a score of 1, nothing flagged. An error when `master` isn't one
+    /// of the frames.
+    pub fn as_shot(frames: usize, master: usize, width: usize, height: usize) -> Result<StackAlignment, AlignError> {
+        if master >= frames {
+            return Err(AlignError::Master { master, frames });
+        }
+        let frames = (0..frames)
+            .map(|i| {
+                let mut frame = FrameAlignment::master();
+                if i != master {
+                    frame.status = Status::Aligned;
+                    frame.reference = Some(master);
+                }
+                frame
+            })
+            .collect();
+        Ok(StackAlignment { master, frames, width, height })
+    }
+
     /// The same alignment relative to frame `master` instead: each frame's transform from the new master's pixels is
     /// the inverse of the new master's transform followed by its own, and its gain and white balance are divided by
     /// the new master's.

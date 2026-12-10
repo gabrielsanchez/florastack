@@ -25,7 +25,7 @@ class Project:
         return self.run("project.addFrames", {"paths": [os.fsdecode(os.fspath(path)) for path in paths]})
 
     def align(self, **settings):
-        """Align loaded frames. Optional settings use the align.set schema."""
+        """Align loaded frames. Optional settings use the align.set schema; enabled=False uses the frames as shot."""
         if settings:
             self.run("align.set", settings)
         return self.run("align.run")

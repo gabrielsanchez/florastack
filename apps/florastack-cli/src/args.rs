@@ -227,9 +227,12 @@ pub struct StackArgs {
     /// Stack overlapping slabs, then their results, using the selected method at both stages.
     #[arg(long, value_parser = parse_slab, value_name = "SIZE:OVERLAP")]
     pub slab: Option<Slab>,
-    /// Terms to correct (replaces the preset's switches); omit to keep preset/engine defaults.
-    #[arg(long, value_enum, value_delimiter = ',', num_args = 1, value_name = "TERMS")]
+    /// Terms to correct (replaces the preset's switches, and turns alignment on); omit to keep preset/engine defaults.
+    #[arg(long, value_enum, value_delimiter = ',', num_args = 1, value_name = "TERMS", conflicts_with = "no_align")]
     pub align: Option<Vec<AlignTerm>>,
+    /// Stack the frames as shot, without aligning them: for frames already aligned, or shot with nothing moving.
+    #[arg(long)]
+    pub no_align: bool,
     /// Output framing; omit to keep the preset/engine default.
     #[arg(long, value_enum)]
     pub crop: Option<Crop>,

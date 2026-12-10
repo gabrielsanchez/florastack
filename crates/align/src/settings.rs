@@ -55,10 +55,18 @@ impl Term {
 /// moves the camera without turning it (`rotation = false`), and steady lighting keeps the brightness
 /// (`brightness = false`). A term that is off is not estimated at all: it stays exactly 0 (shifts, rotation) or 1
 /// (scale, gain).
+///
+/// Alignment itself is optional: with `enabled` off, the frames are used as shot, for stacks that were aligned
+/// elsewhere or shot without anything moving (`StackAlignment::as_shot`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[allow(clippy::struct_excessive_bools)] // Independent switches, one per term, as presets and the settings panel name them.
 pub struct AlignSettings {
+    /// Align the frames. Off, they are used as shot: nothing is estimated or corrected (no shift, scale, rotation,
+    /// brightness or white balance), no frame is flagged or rejected, and the frames must all have the same size;
+    /// the processing order, the master, the framing and defect detection still apply. For frames aligned by other
+    /// software, or shot with a camera and subject that didn't move and a lens that doesn't breathe. On by default.
+    pub enabled: bool,
     /// Correct horizontal shifts.
     pub shift_x: bool,
     /// Correct vertical shifts.
@@ -132,6 +140,7 @@ pub struct AlignSettings {
 impl Default for AlignSettings {
     fn default() -> Self {
         AlignSettings {
+            enabled: true,
             shift_x: true,
             shift_y: true,
             scale: true,
@@ -197,7 +206,7 @@ mod tests {
     #[test]
     fn defaults_correct_everything_and_validate() {
         let settings = AlignSettings::default();
-        assert!(Term::ALL.iter().all(|&t| settings.corrects(t)) && settings.brightness);
+        assert!(Term::ALL.iter().all(|&t| settings.corrects(t)) && settings.brightness && settings.enabled);
         assert_eq!(settings.validate(), Ok(()));
     }
 
@@ -234,6 +243,9 @@ mod tests {
         let rail: AlignSettings = toml::from_str("rotation = false\nbrightness = false\n").unwrap();
         assert_eq!(rail, AlignSettings { rotation: false, brightness: false, ..AlignSettings::default() });
         assert!(toml::from_str::<AlignSettings>("rotaton = false\n").is_err(), "a misspelled key is an error");
+        // Alignment turned off, as a preset for frames aligned elsewhere says it.
+        let as_shot: AlignSettings = toml::from_str("enabled = false\n").unwrap();
+        assert_eq!(as_shot, AlignSettings { enabled: false, ..AlignSettings::default() });
         assert!(toml::from_str::<AlignSettings>("resolution = -5\n").is_err());
         // Ordering and framing, as a preset and the project file spell them.
         let wide: AlignSettings = toml::from_str("framing = \"wide\"\nautomatic_order = false\nreverse_order = true\n").unwrap();

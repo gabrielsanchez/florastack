@@ -72,6 +72,9 @@ How it decides that a photo has arrived:
   set it longer than the time between photos, exposure and transfer included. A
   photo replaced after it was read stops the capture with an error.
 
+A preset with alignment turned off (`[align]` `enabled = false`, or `--no-align` for `florastack-cli stack`) stacks
+batches and captures as shot: each frame is only checked to have the stack's size ([Skipping alignment](stack-tab.md#skipping-alignment)).
+
 When it finishes, the frames are aligned again as a whole, and the project, the stacked TIFF, a preview,
 `summary.csv` and `captures.json` (which frames each capture took) are saved in the results folder (by default a
 folder beside the watched one, named `<folder>-stacked`). With `--json-progress`, each update's event carries the
