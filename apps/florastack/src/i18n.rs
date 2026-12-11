@@ -89,23 +89,37 @@ fn best<'a>(preferred: impl IntoIterator<Item = String>, available: &[&'a str]) 
     })
 }
 
-/// The language of the system's that the app has, once [`follow_system`] looked for it.
-static SYSTEM: OnceLock<&'static str> = OnceLock::new();
+/// The languages the user prefers in the system, the first one first, once [`follow_system`] read them.
+static PREFERRED: OnceLock<Vec<String>> = OnceLock::new();
 
 /// Reads the languages the user prefers from the system (in a browser, from the browser), for [`choose`] to follow. The
 /// app calls it when it starts in a window; tests and the offscreen app don't, and are in English on every machine.
 pub fn follow_system() {
-    SYSTEM.get_or_init(|| {
-        let tags = LANGUAGES.map(|l| l.tag);
-        best(sys_locale::get_locales(), &tags).unwrap_or(LANGUAGES[0].tag)
-    });
+    PREFERRED.get_or_init(|| sys_locale::get_locales().collect());
+}
+
+/// What [`follow_system`] read: nothing until then.
+fn preferred() -> &'static [String] {
+    PREFERRED.get().map(Vec::as_slice).unwrap_or_default()
 }
 
 /// The language the app takes when the user chose none: the system's, or English when the app doesn't have it or
 /// doesn't follow the system.
 pub fn system_language() -> &'static Language {
-    let tag = SYSTEM.get().copied().unwrap_or(LANGUAGES[0].tag);
-    LANGUAGES.iter().find(|l| l.tag == tag).unwrap_or(&LANGUAGES[0])
+    let tag = best(preferred().iter().cloned(), &LANGUAGES.map(|l| l.tag));
+    LANGUAGES.iter().find(|l| Some(l.tag) == tag).unwrap_or(&LANGUAGES[0])
+}
+
+/// The language whose forms Han characters take, which Chinese, Japanese and Korean draw differently: the UI's when it
+/// is written with them, or else the first such language the user prefers in the system, for the file names in it.
+/// `None` when there is neither.
+pub fn han_language() -> Option<String> {
+    han_among(std::iter::once(language()).chain(preferred().iter().cloned()))
+}
+
+/// The first of `tags` that is a language written with Han characters.
+fn han_among(tags: impl IntoIterator<Item = String>) -> Option<String> {
+    tags.into_iter().find(|tag| tag.parse::<LanguageIdentifier>().is_ok_and(|id| ["ja", "ko", "zh"].contains(&id.language.as_str())))
 }
 
 /// Shows the UI in the language `chosen`, the tag of one of [`LANGUAGES`], from the next frame on; in the system's
@@ -341,6 +355,14 @@ mod tests {
         assert_eq!(best(&[]), None);
         // The same tag wins over an earlier row of the same language.
         assert_eq!(super::best(["pt-PT".to_owned()], &["pt-BR", "pt-PT"]), Some("pt-PT"));
+    }
+
+    #[test]
+    fn han_characters_take_the_forms_of_the_ui_s_language_or_the_first_preferred_that_has_them() {
+        let han = |tags: &[&str]| han_among(tags.iter().map(|t| (*t).to_owned()));
+        assert_eq!(han(&["ja", "zh-CN", "ja-JP"]).as_deref(), Some("ja"), "the UI's comes first");
+        assert_eq!(han(&["en-US", "de-DE", "zh-TW", "ja-JP"]).as_deref(), Some("zh-TW"), "with its region, which decides the forms too");
+        assert_eq!(han(&["en-US", "C", "es-MX"]), None);
     }
 
     /// Message `key` in English, read from the English bundle alone.

@@ -95,8 +95,8 @@ bytemuck = "1.25.2"
 half = { version = "2.7.1", default-features = false, features = ["std"] }
 # The desktop app (apps/florastack, the only crate allowed a UI toolkit): egui on eframe, drawn by egui-wgpu with the
 # workspace's wgpu (`wgpu_no_default_features`: egui-wgpu's defaults would add wgpu's OpenGL ES and WebGL backends),
-# AccessKit for screen readers, egui's bundled fonts (not the system's), and window and panel layout remembered
-# (`persistence`); X11 and Wayland, which winit loads at run time.
+# AccessKit for screen readers, egui's bundled fonts (the system's come through the app's own `fonts.rs`), and window
+# and panel layout remembered (`persistence`); X11 and Wayland, which winit loads at run time.
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "persistence", "wayland", "wgpu_no_default_features", "x11"] }
 egui = "0.37.0"
 # Reading files copied in a file manager from the clipboard (`apps/florastack/src/clipboard.rs`), which egui-winit's
@@ -128,6 +128,11 @@ unic-langid = { version = "0.9.6", features = ["macros"] }
 # The languages the user prefers, which the app follows until another is chosen: the operating systems' own calls, the
 # locale variables on Linux, and the browser's `navigator.languages` (`js`). MIT OR Apache-2.0, no C compiled.
 sys-locale = { version = "0.3.2", features = ["js"] }
+# The installed fonts, for the characters egui's bundled ones lack (Japanese file names, and the UI in Japanese):
+# egui's own provider, over fontique, which asks DirectWrite, Core Text or fontconfig. eframe's `system_fonts` feature
+# would install it set to the system's language; the app sets it to the UI's (`apps/florastack/src/fonts.rs`). On Linux
+# it loads fontconfig at run time, so building needs no system package. MIT OR Apache-2.0 (its fontconfig bindings: MIT), no C compiled.
+egui_system_font_provider = "0.37.0"
 # The installed memory, from which the desktop app suggests the stacking memory budget (florastack-engine's
 # `compute.info`): its `system` feature alone. MIT; the operating systems' own calls, no C compiled.
 sysinfo = { version = "0.40.1", default-features = false, features = ["disk", "system"] }

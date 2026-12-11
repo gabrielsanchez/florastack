@@ -311,9 +311,8 @@ impl FloraStackApp {
     /// Shows the UI in the language `chosen`, or the system's for `None`, from the next frame on, and remembers it.
     pub fn choose_language(&mut self, ctx: &egui::Context, chosen: Option<String>) {
         if self.prefs.language != chosen {
-            crate::i18n::choose(chosen.as_deref());
             self.prefs.language = chosen;
-            ctx.request_repaint();
+            self.use_language(ctx);
         }
     }
 
