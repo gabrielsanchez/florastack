@@ -1,10 +1,11 @@
 //! The UI's strings, through Fluent (Project Fluent's `fluent-bundle`): every string the app shows comes from
-//! `locales/<language>/florastack.ftl`, compiled in, English (`en-US`) alone for now ([`LANGUAGES`]). [`tr`] looks a
+//! `locales/<language>/florastack.ftl`, compiled in ([`LANGUAGES`]). [`tr`] looks a
 //! message up by its key, [`tr_args`] with arguments, in the language chosen ([`choose`], which takes effect at once:
 //! the user's choice, or the system's language when the app has it, [`follow_system`]) and else in English, so that a
 //! translation missing a message shows the English one; a key no file has shows as itself, so a missing string is
 //! visible rather than blank. Tests check that the code uses no key the English file lacks, that the file holds no
-//! message the code doesn't use, and that every translation parses and has only messages the English file has.
+//! message the code doesn't use, and that every translation parses, has the English messages (or says in a comment
+//! which it lacks) and no others, fills in the same arguments and has only characters that the app can draw.
 //! `book/src/dev/translating.md` says how to add a language.
 //!
 //! What the engine says comes from it in English, for every client alike, and a translation overrides it here:
@@ -44,7 +45,10 @@ pub struct Language {
 }
 
 /// The languages the app has strings for. English comes first: it is the default, and what the others fall back on.
-pub const LANGUAGES: [Language; 1] = [Language { tag: "en-US", name: "English", beta: false, strings: EN_US }];
+pub const LANGUAGES: [Language; 2] = [
+    Language { tag: "en-US", name: "English", beta: false, strings: EN_US },
+    Language { tag: "es", name: "Español", beta: true, strings: include_str!("../locales/es/florastack.ftl") },
+];
 
 type Bundle = FluentBundle<FluentResource>;
 /// A language other than English, by its tag, and its strings.
@@ -264,7 +268,7 @@ pub fn error_text(code: &str, command: &str, message: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fmt::Write as _;
     use std::path::Path;
 
@@ -398,13 +402,40 @@ mod tests {
             .collect()
     }
 
+    /// The messages of a Fluent file, with their values as it writes them.
+    fn messages(text: &str) -> BTreeMap<String, String> {
+        let mut messages: Vec<(String, String)> = Vec::new();
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            match line.split_once('=') {
+                Some((id, value)) if line.starts_with(|c: char| c.is_ascii_alphabetic()) => messages.push((id.trim().to_owned(), value.to_owned())),
+                _ => {
+                    if let Some((_, value)) = messages.last_mut() {
+                        value.extend(["\n", line]);
+                    }
+                }
+            }
+        }
+        let count = messages.len();
+        let messages: BTreeMap<String, String> = messages.into_iter().collect();
+        assert_eq!(messages.len(), count, "a message is there twice");
+        messages
+    }
+
     /// The message ids the English file defines.
     fn defined_keys() -> BTreeSet<String> {
-        EN_US
-            .lines()
-            .filter(|l| l.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
-            .filter_map(|l| l.split_once('=').map(|(id, _)| id.trim().to_owned()))
-            .collect()
+        messages(EN_US).into_keys().collect()
+    }
+
+    /// The arguments a message's value names.
+    fn arguments(value: &str) -> BTreeSet<String> {
+        let name = |rest: &str| rest.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect::<String>();
+        value.split('$').skip(1).map(name).collect()
+    }
+
+    /// What a translation translates: the English file's messages and the engine's texts.
+    fn english_messages() -> BTreeMap<String, String> {
+        let engine = engine_texts().into_iter().flat_map(|(_, texts)| texts);
+        messages(EN_US).into_iter().chain(engine).collect()
     }
 
     #[test]
@@ -442,13 +473,75 @@ mod tests {
             assert!(tag.parse::<LanguageIdentifier>().is_ok(), "{tag} isn't a language tag");
             assert!(!name.is_empty(), "{tag} has no name");
             assert!(FluentResource::try_new(text.to_owned()).is_ok(), "the {tag} strings have syntax errors");
-            let keys: BTreeSet<String> = text
-                .lines()
-                .filter(|l| l.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
-                .filter_map(|l| l.split_once('=').map(|(id, _)| id.trim().to_owned()))
-                .collect();
-            let extra: Vec<&String> = keys.iter().filter(|k| !english.contains(*k) && !engine.contains(*k)).collect();
+            let keys = messages(text);
+            let extra: Vec<&String> = keys.keys().filter(|k| !english.contains(*k) && !engine.contains(*k)).collect();
             assert!(extra.is_empty(), "{tag} has messages English doesn't: {extra:?}");
+        }
+    }
+
+    /// A translation has a message for every English one, or says that it hasn't, so that whoever adds an English
+    /// string finds which translations lack it, and so do the translators.
+    #[test]
+    fn every_translation_says_which_messages_it_lacks() {
+        let english = english_messages();
+        for Language { tag, strings: text, .. } in &LANGUAGES[1..] {
+            let has = messages(text);
+            let said: BTreeSet<&str> = text.lines().filter_map(|l| l.strip_prefix("# Untranslated: ")).map(str::trim).collect();
+            let lacks: BTreeSet<&str> = english.keys().filter(|key| !has.contains_key(*key)).map(String::as_str).collect();
+            let unsaid = lacks.difference(&said).fold(String::new(), |lines, key| lines + "# Untranslated: " + key + "\n");
+            assert!(unsaid.is_empty(), "translate these in locales/{tag}/florastack.ftl, or add these lines at its end:\n{unsaid}");
+            let stale: Vec<&&str> = said.difference(&lacks).collect();
+            assert!(stale.is_empty(), "locales/{tag}/florastack.ftl says it lacks messages that it has, or that no longer exist: {stale:?}");
+        }
+    }
+
+    /// A translation's message names the arguments that the English one does, reads without errors whatever the counts,
+    /// and starts and ends as the English one does where that matters: the space before a unit and the ellipsis of what
+    /// opens a dialog.
+    #[test]
+    fn every_translation_fills_in_the_same_arguments() {
+        let english = english_messages();
+        for Language { tag, strings: text, .. } in &LANGUAGES[1..] {
+            let bundle = bundle_of(tag, text);
+            for (key, value) in messages(text) {
+                let Some(original) = english.get(&key) else { continue };
+                let names = arguments(original);
+                assert_eq!(arguments(&value), names, "the arguments of {key} in {tag}");
+                for count in [0, 1, 2, 5, 21, 1_000_000] {
+                    let mut args = FluentArgs::new();
+                    for name in &names {
+                        args.set(name.clone(), count);
+                    }
+                    let mut errors = Vec::new();
+                    let shown = bundle.format_pattern(bundle.get_message(&key).unwrap().value().unwrap(), Some(&args), &mut errors);
+                    assert!(errors.is_empty(), "{key} in {tag}: {errors:?}");
+                    assert!(!shown.trim().is_empty(), "{key} is blank in {tag}");
+                    assert_eq!(shown.starts_with(' '), original.trim_start().starts_with("{\" \"}"), "the space before {key} in {tag}");
+                }
+                assert_eq!(value.trim_end().ends_with('…'), original.trim_end().ends_with('…'), "the ellipsis of {key} in {tag}");
+            }
+        }
+    }
+
+    /// egui's bundled fonts have every character of every language's strings, in both families, but those of languages
+    /// written with Han characters, which the system's fonts draw (`fonts.rs`).
+    #[test]
+    fn the_fonts_have_every_character_of_every_translation() {
+        let ctx = egui::Context::default();
+        for Language { tag, name, strings: text, .. } in LANGUAGES {
+            if han_among([tag.to_owned()]).is_some() {
+                continue;
+            }
+            let characters: BTreeSet<char> =
+                messages(text).values().flat_map(|v| v.chars()).chain(name.chars()).filter(|c| !c.is_control()).collect();
+            let mut lacking: BTreeSet<char> = BTreeSet::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                for font in [egui::FontId::proportional(14.0), egui::FontId::monospace(14.0)] {
+                    ui.fonts_mut(|fonts| lacking.extend(characters.iter().filter(|c| !fonts.has_glyph(&font, **c))));
+                }
+            });
+            output.textures_delta.clear();
+            assert!(lacking.is_empty(), "no font has these characters of the {tag} strings: {lacking:?}");
         }
     }
 

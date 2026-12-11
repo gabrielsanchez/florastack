@@ -16,10 +16,36 @@ code never names.
    whether it is `beta`, and `include_str!` of the new file. A translation is beta, and the lists say so, until
    someone who speaks the language has reviewed it.
 4. Add the messages of `apps/florastack/locales/en-US/engine.ftl` to your file, translated (below).
-5. Run `cargo test -p florastack --lib i18n`: it checks that every file parses and has only messages the English files
-   have.
+5. Head your file with a glossary of the terms you settled on (frame, stack, output, the methods, the brushes), and how
+   the translation addresses the user, as the Spanish one does: the app has about a thousand messages, and whoever
+   corrects one later has to find the same words.
+6. Run `cargo test -p florastack --lib i18n`. It checks that every file parses, has only messages the English files have
+   and says which it lacks (below), that a message fills in the same arguments and ends in "…" where the English one
+   does, and that egui's bundled fonts have its characters, unless the language is written with Han characters.
+7. Run `cargo test -p florastack --test layout`: it shows every tab in every language and fails when a text widens the
+   settings panel, which then takes room from the viewer. Shorten that text, or let its row wrap.
+8. Look at every tab in the language:
 
-A translation need not be complete: a message it lacks shows in English.
+   ```sh
+   cargo build -p florastack
+   python scripts/readme_screenshots.py --language es --tabs stack,retouch,adjust,export,batch,capture --out some/folder --format png
+   ```
+
+To correct a translation, edit its `florastack.ftl` and run the same test.
+
+## Messages a translation lacks
+
+A translation need not be complete: a message it lacks shows in English. It says so with a comment line for each, so
+that none is lacking unnoticed:
+
+```ftl
+# Untranslated: action-new-thing
+```
+
+If you add an English message, or a command, and don't speak the app's other languages, add these lines at the end of
+their files: the test that fails prints them. If you change what an English message says, replace its translations with
+these lines too, or correct them. A translator searches for `Untranslated:`, translates those messages and removes the
+lines; the test also fails on a line whose message is there.
 
 ## What the engine says
 
@@ -46,7 +72,8 @@ layers.
 The language is chosen in **View > Language** or **File > Preferences > Appearance** and takes effect at once; the app
 remembers it. Until one is chosen, the app follows the system: the first of the languages the user prefers there that
 the app has, by its tag or else by its language alone (Spanish for `es-MX`), and English when it has none of them.
-Tests and the offscreen app (`--headless`) don't read the system's languages, and are in English on every machine.
+Tests and the offscreen app (`--headless`) don't read the system's languages, and are in English on every machine, but for
+an offscreen app started with another `--language`.
 
 ## Characters the bundled fonts lack
 

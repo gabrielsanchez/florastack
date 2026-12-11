@@ -96,16 +96,16 @@ fn stack_pick(app: &mut FloraStackApp, ui: &mut egui::Ui, (group, key): (&str, &
     let (label, tip, anchor) = texts;
     let current = app.shell.stack_settings[group][key].clone();
     let mut picked = None;
-    row(ui, tip, anchor, |ui| {
+    // On as many lines as the options need: in some languages they are too long for the panel, which would widen.
+    ui.horizontal_wrapped(|ui| {
         ui.label(tr(label));
-        let mut last = ui.label("");
         for (value, option) in options {
-            last = ui.radio(current == *value, tr(option));
-            if last.clicked() && current != *value {
+            let response = ui.radio(current == *value, tr(option)).on_hover_text(tr(tip));
+            if response.clicked() && current != *value {
                 picked = Some(value.clone());
             }
         }
-        last
+        learn_more(ui, anchor);
     });
     if let Some(value) = picked {
         set_stack(app, group, key, &value, false);
@@ -421,7 +421,7 @@ fn advanced(app: &mut FloraStackApp, ui: &mut egui::Ui, free: bool) {
     align_slider(app, ui, "min_motion", 0.1..=100.0, ("align-min-motion", "tip-align-min-motion", "motion"), estimating);
     align_toggle(app, ui, &["detect_defects"], ("align-detect-defects", "tip-align-detect-defects", "defects"), free);
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui.small_button(tr("stack-reset")).clicked()
             && let Some(result) = app.shell.run("stack.reset", json!({}))
         {
@@ -450,7 +450,7 @@ fn threshold_step(app: &mut FloraStackApp, ui: &mut egui::Ui) {
         let shown = app.shell.threshold.clone();
         let measuring = app.after_align.is_some() || app.shell.running(&["stack.threshold"]);
         let mut changed = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (value, label) in [("auto", "threshold-auto"), ("percentile", "threshold-percentile"), ("level", "threshold-level")] {
                 if ui.radio(mode == value, tr(label)).on_hover_text(tr("tip-threshold-mode")).clicked() && mode != value {
                     // The new mode starts where the threshold is now, so that the picture stays as it was.
@@ -560,7 +560,7 @@ pub fn outputs(app: &mut FloraStackApp, ui: &mut egui::Ui) {
         ui.weak(made_with(&output.method, &output.parameters));
     }
     if app.compare.len() == 2 {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (mode, label) in [(Compare::Split, "compare-split"), (Compare::SideBySide, "compare-side")] {
                 if ui.radio(app.prefs.compare == mode, tr(label)).clicked() {
                     app.prefs.compare = mode;

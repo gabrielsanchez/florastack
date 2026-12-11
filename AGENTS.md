@@ -159,6 +159,7 @@ Before you commit:
 - `deny.toml`, for a new git source or a justified exception, and `.cargo/audit.toml` with it for an ignored advisory;
 - `quality/baseline.json` (`cargo xtask quality --update-baseline`), for a change that moves what the quality gate measures on purpose;
 - the book (`book/src/`), for a change users or contributors see: the chapter that describes it, and the command reference (`cargo xtask book --update-reference`) for a new or changed command;
+- the app's translations (`apps/florastack/locales/`), for a new or changed English string, command title or summary: translate it, or add the `# Untranslated: <key>` line that the failing test prints (`book/src/dev/translating.md`);
 - the README, when building or running FloraStack changes.
 
 ## CI

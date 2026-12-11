@@ -46,6 +46,9 @@ struct Arguments {
     /// Render the full UI offscreen, without a window (requires a usable GPU or software adapter).
     #[arg(long, requires = "control")]
     headless: bool,
+    /// The offscreen UI's language, English unless given (the window follows the system's, or the one chosen in it).
+    #[arg(long, requires = "headless", value_name = "TAG", value_parser = florastack_app::i18n::LANGUAGES.map(|l| l.tag))]
+    language: Option<String>,
     /// Folder for unnamed projects (useful for isolated control sessions).
     #[arg(long)]
     temporary_projects: Option<PathBuf>,
@@ -71,7 +74,8 @@ fn main() -> ExitCode {
         options.engine.temporary_projects = Some(folder);
     }
     let result = if args.control {
-        control_run(options, args.control_port, args.control_token_file.as_deref(), args.control_access, args.headless, [args.width, args.height])
+        let headless = args.headless.then_some(([args.width, args.height], args.language));
+        control_run(options, args.control_port, args.control_token_file.as_deref(), args.control_access, headless)
     } else {
         run(options).map_err(|e| e.to_string())
     };
@@ -93,13 +97,12 @@ fn control_run(
     port: u16,
     file: Option<&std::path::Path>,
     access: florastack_engine::automation::Access,
-    headless: bool,
-    size: [u32; 2],
+    headless: Option<([u32; 2], Option<String>)>,
 ) -> Result<(), String> {
     let file = file.ok_or("--control requires --control-token-file")?;
     let token = florastack_engine::control::read_token(file).map_err(|e| e.to_string())?;
-    if headless {
-        return florastack_app::offscreen::run(options, port, token, access, size);
+    if let Some((size, language)) = headless {
+        return florastack_app::offscreen::run(options, port, token, access, size, language);
     }
     eframe::run_native(
         branding::DISPLAY_NAME,
