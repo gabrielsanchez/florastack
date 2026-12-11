@@ -125,6 +125,9 @@ rfd = "0.17.2"
 # Fluent, the UI's strings (English first).
 fluent-bundle = "0.16.0"
 unic-langid = { version = "0.9.6", features = ["macros"] }
+# The languages the user prefers, which the app follows until another is chosen: the operating systems' own calls, the
+# locale variables on Linux, and the browser's `navigator.languages` (`js`). MIT OR Apache-2.0, no C compiled.
+sys-locale = { version = "0.3.2", features = ["js"] }
 # The installed memory, from which the desktop app suggests the stacking memory budget (florastack-engine's
 # `compute.info`): its `system` feature alone. MIT; the operating systems' own calls, no C compiled.
 sysinfo = { version = "0.40.1", default-features = false, features = ["disk", "system"] }
