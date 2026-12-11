@@ -26,7 +26,7 @@ use super::project::NotDone;
 use super::{Quiet, absolute, check_len, check_path, display, reason};
 use crate::error::{CommandError, Invalid};
 use crate::frames::FrameReader;
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::registry::{CommandSpec, Meta, Params};
 use crate::session::Session;
 
@@ -211,7 +211,7 @@ fn find_stacks(_: &Session, p: FindStacksParams) -> Result<JobPlan<FoundStacks>,
         let found = FoundStacks { stacks, boundaries, gap, skipped };
         Ok(commit(move |_: &mut Session| Ok(found)))
     });
-    Ok(job.stages(&[("Listing files", 0.01), ("Comparing frames", 0.99)]))
+    Ok(job.stages(&[(Stage::ListingFiles, 0.01), (Stage::ComparingFrames, 0.99)]))
 }
 
 #[cfg(test)]

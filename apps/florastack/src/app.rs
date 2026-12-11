@@ -1017,13 +1017,13 @@ impl FloraStackApp {
                 (Ok(image), Selection::Preview) if path == std::path::Path::new(PAIRED_PREVIEW) => self.pair[0] = Some(image),
                 (Ok(image), _) if keep => self.viewer.replace(image),
                 (Ok(image), _) => self.viewer.show(image),
-                (Err(e), _) => self.shell.notify(e, true),
+                (Err(e), _) => self.shell.notify(crate::i18n::error_text(crate::i18n::VIEW_ERROR, "", &e), true),
             }
         }
         for done in self.pair_loader.done() {
             match done.image {
                 Ok(image) => self.pair[1] = Some(image),
-                Err(e) => self.shell.notify(e, true),
+                Err(e) => self.shell.notify(crate::i18n::error_text(crate::i18n::VIEW_ERROR, "", &e), true),
             }
         }
         self.show_pair();

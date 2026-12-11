@@ -15,12 +15,33 @@ code never names.
 3. Add a row to `LANGUAGES` in `apps/florastack/src/i18n.rs`, after English: the tag, the language's name in itself,
    whether it is `beta`, and `include_str!` of the new file. A translation is beta, and the lists say so, until
    someone who speaks the language has reviewed it.
-4. Run `cargo test -p florastack --lib i18n`: it checks that every file parses and has only messages the English file
-   has.
+4. Add the messages of `apps/florastack/locales/en-US/engine.ftl` to your file, translated (below).
+5. Run `cargo test -p florastack --lib i18n`: it checks that every file parses and has only messages the English files
+   have.
 
-A translation need not be complete: a message it lacks shows in English. It may also give a command's title, summary
-and help text, which otherwise come from the engine's registry in English, as `command-<name>-title`,
-`command-<name>-summary` and `command-<name>-help`, the name's dot written as a hyphen (`command-align-run-title`).
+A translation need not be complete: a message it lacks shows in English.
+
+## What the engine says
+
+The engine speaks English to every client, the command line and scripts included. The app shows its texts in the UI's
+language where the translation has a message for them:
+
+| Text | Messages |
+|---|---|
+| A command's title, summary and help text, and the undo steps, named by the titles | `command-<name>-title`, `-summary`, `-help`, the name's dot written as a hyphen (`command-align-run-title`) |
+| A job's stage, beside its progress | `stage-<title>` (`stage-aligning-frames`) |
+| A built-in preset | `built-in-<id>-name`, `-description` |
+| An error | `error-<code>`: a sentence that says what kind of error it is, shown before the engine's message, whose details stay in English |
+
+`apps/florastack/locales/en-US/engine.ftl` lists them all in English, but for the help texts, which the app's own
+translations leave in English. The app doesn't read that file. It is generated from the engine, and a test fails when it
+is out of date: `cargo xtask book --update-reference` writes it again, after a change to a command's title or summary, a
+stage or a preset.
+
+What a project holds keeps the name it was made with, whatever the language: outputs (`Pyramid`), slabs and retouch
+layers.
+
+## Choosing the language
 
 The language is chosen in **View > Language** or **File > Preferences > Appearance** and takes effect at once; the app
 remembers it. Until one is chosen, the app follows the system: the first of the languages the user prefers there that

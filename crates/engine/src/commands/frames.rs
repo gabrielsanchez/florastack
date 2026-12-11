@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::project::NotDone;
 use super::{MAX_ITEMS, absolute, check_len, check_path, check_unique, display, reason};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::project::{FrameRead, read_frame_file};
 use crate::registry::{CommandSpec, Meta, NoParams, Params, Requires};
 use crate::session::Session;
@@ -161,7 +161,7 @@ fn add_frames(session: &Session, p: AddFramesParams) -> Result<JobPlan<Added>, C
             Ok(Added { added, skipped })
         }))
     });
-    Ok(plan.stages(&[("Finding files", 0.02), ("Reading frames", 0.98)]).locks(Aspects::FRAMES))
+    Ok(plan.stages(&[(Stage::FindingFiles, 0.02), (Stage::ReadingFrames, 0.98)]).locks(Aspects::FRAMES))
 }
 
 /// Frames, by id.

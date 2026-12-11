@@ -33,6 +33,7 @@ mod clock;
 pub mod executor;
 mod progress;
 mod scheduler;
+mod stage;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
@@ -52,6 +53,7 @@ pub use executor::{Executor, InlineExecutor, LaneExecutor, Task};
 pub use progress::Progress;
 pub(crate) use progress::Tracker;
 pub(crate) use scheduler::{Finished, Jobs};
+pub use stage::Stage;
 
 use crate::error::{CommandError, ErrorInfo};
 use crate::session::Session;
@@ -145,7 +147,7 @@ type Work<R> = Box<dyn FnOnce(&JobContext) -> Result<Commit<R>, CommandError> + 
 
 /// How a job runs: its stages, the aspects it locks and its work. See the module documentation.
 pub struct JobPlan<R> {
-    pub(crate) stages: Vec<(&'static str, f32)>,
+    pub(crate) stages: Vec<(Stage, f32)>,
     pub(crate) locks: Aspects,
     pub(crate) work: Work<R>,
 }
@@ -156,10 +158,10 @@ impl<R: 'static> JobPlan<R> {
         JobPlan { stages: Vec::new(), locks: Aspects::NONE, work: Box::new(work) }
     }
 
-    /// The job's stages, by name and weight (its share of the whole); the work moves through them with
+    /// The job's stages, each with its weight (its share of the whole); the work moves through them with
     /// [`JobContext::stage`].
     #[must_use]
-    pub fn stages(mut self, stages: &[(&'static str, f32)]) -> JobPlan<R> {
+    pub fn stages(mut self, stages: &[(Stage, f32)]) -> JobPlan<R> {
         self.stages = stages.to_vec();
         self
     }
