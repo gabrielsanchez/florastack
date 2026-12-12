@@ -56,7 +56,7 @@ def demo(folder):
     return paths
 
 
-def capture(app, output, frames, name, tabs, size, image_format):
+def capture(app, output, frames, name, tabs, size, image_format, language="en-US"):
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="florastack-screenshots-") as temporary:
         folder = Path(temporary)
@@ -66,7 +66,7 @@ def capture(app, output, frames, name, tabs, size, image_format):
             file.write(token)
         files = [Path(path).resolve() for path in frames] if frames else demo(folder)
         process = subprocess.Popen([str(app.resolve()), "--headless", "--control", "--control-token-file", str(token_file),
-                                    "--temporary-projects", str(folder / "projects"), "--width", str(size[0]), "--height", str(size[1])],
+                                    "--temporary-projects", str(folder / "projects"), "--width", str(size[0]), "--height", str(size[1]), "--language", language],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         lines = queue.Queue()
 
@@ -166,6 +166,7 @@ if __name__ == "__main__":
     parser.add_argument("--tabs", default="stack,retouch,export", help="the tabs to capture, comma-separated")
     parser.add_argument("--size", default="1440x900", help="the window's size in pixels (default 1440x900)")
     parser.add_argument("--format", choices=("webp", "png"), default="webp", help="the images' format (webp needs Pillow)")
+    parser.add_argument("--language", default="en-US", help="the UI's language, by its tag (default en-US)")
     args = parser.parse_args()
     size = tuple(int(v) for v in args.size.split("x"))
-    capture(args.app, args.out, args.frames, args.name, args.tabs.split(","), size, args.format)
+    capture(args.app, args.out, args.frames, args.name, args.tabs.split(","), size, args.format, args.language)

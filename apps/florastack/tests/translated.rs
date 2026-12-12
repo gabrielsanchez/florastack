@@ -71,6 +71,16 @@ fn the_engine_s_texts_show_in_the_ui_s_language() {
         notice.text
     );
 
+    // One of the app's own languages, whole: the menus, and an error.
+    florastack_app::i18n::choose(Some("es"));
+    assert_eq!(florastack_app::i18n::language(), "es");
+    harness.run_steps(2);
+    harness.get_by_label("Archivo");
+    assert!(harness.query_by_label("File").is_none());
+    assert!(harness.state_mut().shell.run("align.setMaster", json!({ "frame": 999 })).is_none());
+    let spanish = harness.state().shell.notices.last().map(|n| n.text.clone()).unwrap_or_default();
+    assert!(spanish.starts_with("“Usar como toma maestra” necesita algo que no existe. there is no "), "{spanish}");
+
     // In English again, the message alone.
     florastack_app::i18n::choose(None);
     assert!(harness.state_mut().shell.run("align.setMaster", json!({ "frame": 999 })).is_none());

@@ -84,9 +84,9 @@ variant in `crates/gpu/src/stack/mod.rs`, the engine's GPU path for it, and an a
 ## 6. The front ends
 
 - **The desktop app**: the method's choice and settings in the Stack tab (`apps/florastack/src/stack_tab.rs`), their
-  labels and tooltips in `locales/en-US/florastack.ftl`, and how an output made with it describes itself in the outputs
-  list. Each setting's **?** opens its section of [The Stack tab](../user/stack-tab.md): add the sections, whose
-  anchors a test checks.
+  labels and tooltips in `locales/en-US/florastack.ftl` and the [translations](translating.md), and how an output made
+  with it describes itself in the outputs list. Each setting's **?** opens its section of
+  [The Stack tab](../user/stack-tab.md): add the sections, whose anchors a test checks.
 - **The command-line tool**: `--method sharpest` for `stack` (`apps/florastack-cli/src/args.rs`), and for `batch` and
   `watch` (the method names of `crates/engine/src/commands/batch.rs`).
 - **Python**: the method's name in `Project.stack` (`python/florastack/python/florastack/__init__.py`).
