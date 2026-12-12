@@ -255,6 +255,8 @@ impl FloraStackApp {
         let gpu = cc.wgpu_render_state.as_ref().and_then(GpuViewer::install);
         let relief_gpu = cc.wgpu_render_state.as_ref().is_some_and(crate::relief_viewer::Renderer::install);
         let prefs = Prefs::load(cc.storage);
+        // Before any text is made: the system's language, which the app takes unless the user chose one.
+        crate::i18n::follow_system();
         let mut app = FloraStackApp::with_context(&ctx, options, prefs, gpu);
         app.parallax.gpu = relief_gpu;
         #[cfg(not(target_arch = "wasm32"))]
@@ -376,12 +378,7 @@ impl FloraStackApp {
     /// Hands the machine's settings the preferences remember to the engine: the device, the memory budget, the cache
     /// folder and the retouch sources' disk limit, each only when one is set.
     fn apply_saved(&mut self) {
-        // The language remembered, which a language the app no longer has leaves English.
-        if let Some(language) = &self.prefs.language
-            && !crate::i18n::set_language(language)
-        {
-            tracing::warn!("the language {language} isn't one the app has: showing English");
-        }
+        crate::i18n::choose(self.prefs.language.as_deref());
         let mut compute = serde_json::Map::new();
         if let Some(device) = self.prefs.device {
             compute.insert("device".to_owned(), json!(device));

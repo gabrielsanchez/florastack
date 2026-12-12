@@ -33,6 +33,7 @@ egui-wgpu.workspace = true
 rfd.workspace = true
 fluent-bundle.workspace = true
 unic-langid.workspace = true
+sys-locale.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

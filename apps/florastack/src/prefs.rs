@@ -154,7 +154,7 @@ pub struct Prefs {
     pub temporary_gib: Option<u32>,
     /// Minutes between a project's first unsaved change and its autosave, 0 for none; `None` for the default.
     pub autosave_minutes: Option<u32>,
-    /// The UI's language (`en-US`); `None` for the first the app has.
+    /// The UI's language (`en-US`), as chosen; `None` to follow the system's (`i18n::choose`).
     pub language: Option<String>,
     /// Where the viewer's display transform comes from (`display_profile.rs`).
     pub display_profile: crate::display_profile::Choice,

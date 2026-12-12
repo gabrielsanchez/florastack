@@ -158,6 +158,12 @@ fn top_bar(app: &mut FloraStackApp, ui: &mut egui::Ui) {
             item(app, ui, Action::PreviousFrame, true);
             ui.separator();
             item(app, ui, Action::ToggleTheme, true);
+            ui.menu_button(tr("menu-language"), |ui| {
+                let mut chosen = app.prefs.language.clone();
+                crate::preferences::languages(ui, &mut chosen);
+                let ctx = ui.ctx().clone();
+                app.choose_language(&ctx, chosen);
+            });
         });
         ui.menu_button(tr("menu-help"), |ui| {
             item(app, ui, Action::Shortcuts, true);
