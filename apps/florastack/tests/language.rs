@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{app, drop_files, frames, japanese_fonts, settle};
+use common::{app, drop_files, frames, japanese_fonts, settle, until};
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use florastack_app::app::{Dialog, FloraStackApp, Options};
@@ -77,8 +77,10 @@ fn japanese_file_names_draw_with_the_system_s_fonts() {
         })
         .collect();
     drop_files(&mut harness, &files);
-    // egui_kittest panics when it draws a character that no font has.
-    harness.run_steps(8);
+    // Adding them is a job, which a slow machine may not finish within a fixed number of frames. egui_kittest panics
+    // when it draws a character that no font has.
+    until(&mut harness, "the frames", |app| app.shell.frames.len() == names.len());
+    harness.run_steps(2);
     for name in names {
         assert!(harness.query_all_by_label_contains(name).next().is_some(), "{name} is in the list of frames");
     }
