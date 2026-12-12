@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::check_path;
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::registry::{CommandSpec, Effects, Meta, NoParams, Params, Requires};
 use crate::retouch::output_frames;
 use crate::session::Session;
@@ -525,7 +525,7 @@ fn measure(session: &Session, p: EstimateParams) -> Result<JobPlan<Measured>, Co
             Ok(Measured { ratio })
         }))
     });
-    Ok(job.stages(&[("Measuring compression", 1.0)]))
+    Ok(job.stages(&[(Stage::MeasuringCompression, 1.0)]))
 }
 
 /// The size of the output's files in pixels, turned and cropped as its adjustments say, and their channels: from its

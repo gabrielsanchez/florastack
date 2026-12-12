@@ -69,7 +69,7 @@ use super::align::Plan;
 use super::check_name;
 use crate::compute::{Backend, Compute, GpuDevice};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobContext, JobPlan, Lane, commit};
+use crate::jobs::{JobContext, JobPlan, Lane, Stage, commit};
 use crate::project::{
     Stale, align_settings, confidence_map, depth_map, develop_record, extended_map, stack_settings, stale_alignment, stored_alignment,
     write_float_rows, write_image, write_image_in, write_preview,
@@ -999,11 +999,11 @@ impl Chosen {
     }
 
     /// The names of a stacking job's stages: one pass over the frames and the end, or two passes and the end.
-    fn stages(&self) -> &'static [(&'static str, f32)] {
+    fn stages(&self) -> &'static [(Stage, f32)] {
         match self {
-            Chosen::DepthMap(_) => &[("Measuring focus", 0.45), ("Compositing", 0.5), ("Finishing", 0.05)],
-            Chosen::Wavelet(_) => &[("Choosing detail", 0.45), ("Compositing", 0.5), ("Finishing", 0.05)],
-            Chosen::Average(_) | Chosen::Pyramid(_) => &[("Stacking frames", 0.95), ("Finishing", 0.05)],
+            Chosen::DepthMap(_) => &[(Stage::MeasuringFocus, 0.45), (Stage::Compositing, 0.5), (Stage::Finishing, 0.05)],
+            Chosen::Wavelet(_) => &[(Stage::ChoosingDetail, 0.45), (Stage::Compositing, 0.5), (Stage::Finishing, 0.05)],
+            Chosen::Average(_) | Chosen::Pyramid(_) => &[(Stage::StackingFrames, 0.95), (Stage::Finishing, 0.05)],
         }
     }
 

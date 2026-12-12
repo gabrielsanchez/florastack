@@ -29,7 +29,10 @@ pub fn show(app: &mut FloraStackApp, ui: &mut egui::Ui, output: u64) {
                 app.parallax.active = true;
                 app.parallax.output = Some(output);
             }
-            Err(e) => app.shell.notify(e.info().message, true),
+            Err(e) => {
+                let message = app.shell.explain("parallax.preview", &e.info());
+                app.shell.notify(message, true);
+            }
         }
     }
     if app.parallax.output != Some(output) {

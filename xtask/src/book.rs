@@ -25,7 +25,8 @@ repository's Markdown files with lychee: links between pages, to their headings,
 
   --online             check links to other sites too
   --update-reference   write the engine-command reference (book/src/reference/commands.md) from the registry, after
-                       a command changed, by running crates/engine/tests/reference.rs
+                       a command changed, by running crates/engine/tests/reference.rs; and the list of the
+                       engine's texts for translators (apps/florastack/locales/en-US/engine.ftl)
   -h, --help           show this message
 
 It needs mdBook 0.5.4 and lychee 0.24.2, the versions CI uses, on PATH:
@@ -84,6 +85,17 @@ pub fn run(meta: &Value, args: &[&str]) -> Result<(), String> {
             return Err(format!("writing the reference failed: {status}"));
         }
         eprintln!("book: wrote book/src/reference/commands.md");
+        // The same texts for the app's translators, whose reference a test of the app writes.
+        let status = crate::cargo()
+            .args(["test", "-p", "florastack", "--lib", "--locked", "i18n::tests::the_engine_s_texts"])
+            .env("FLORASTACK_UPDATE_REFERENCE", "1")
+            .current_dir(&root)
+            .status()
+            .map_err(|e| format!("cannot run cargo: {e}"))?;
+        if !status.success() {
+            return Err(format!("writing the translators' reference failed: {status}"));
+        }
+        eprintln!("book: wrote apps/florastack/locales/en-US/engine.ftl");
         return Ok(());
     }
     let target = meta["target_directory"].as_str().map_or_else(|| root.join("target"), PathBuf::from);

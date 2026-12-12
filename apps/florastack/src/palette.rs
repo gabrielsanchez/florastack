@@ -9,7 +9,7 @@ use egui::{Key, Modal};
 use florastack_engine::{CommandInfo, Registry, Value};
 
 use crate::actions::Action;
-use crate::i18n::{command_help, command_summary, command_title, tr};
+use crate::i18n::{command_help, command_summary, command_title, error_text, tr};
 use crate::palette_form::Form;
 
 /// What the palette picked.
@@ -92,7 +92,10 @@ impl Editing {
                 match self.params() {
                     Ok(params) => match registry.check(self.name, params.clone()) {
                         Ok(()) => picked = Some(Picked::Command { name: self.name.to_owned(), params }),
-                        Err(e) => self.error = Some(e.info().message),
+                        Err(e) => {
+                            let e = e.info();
+                            self.error = Some(error_text(&e.code, &self.title, &e.message));
+                        }
                     },
                     Err(e) => self.error = Some(e),
                 }
