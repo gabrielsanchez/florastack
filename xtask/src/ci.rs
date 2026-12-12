@@ -310,6 +310,7 @@ fn hint(need: &str) -> &'static str {
         "gpu" => "a GPU adapter that passes the self-test",
         "corpus" => "files in the gitignored corpus/ folder, which `cargo xtask corpus` fetches",
         "model" => "the SAM 3 model's files, in the folder FLORASTACK_SAM3_MODEL names (book/src/user/adjusting.md)",
+        "font" => "an installed font with the characters the reasons name",
         _ => "what the reasons name",
     }
 }

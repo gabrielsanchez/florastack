@@ -1,10 +1,11 @@
 //! The UI's strings, through Fluent (Project Fluent's `fluent-bundle`): every string the app shows comes from
 //! `locales/<language>/florastack.ftl`, compiled in, English (`en-US`) alone for now ([`LANGUAGES`]). [`tr`] looks a
-//! message up by its key, [`tr_args`] with arguments, in the language chosen ([`set_language`], which takes effect at
-//! once) and else in English, so that a translation missing a message shows the English one; a key no file has shows
-//! as itself, so a missing string is visible rather than blank. Tests check that the code uses no key the English file
-//! lacks, that the file holds no message the code doesn't use, and that every translation parses and has only
-//! messages the English file has. `book/src/dev/translating.md` says how to add a language.
+//! message up by its key, [`tr_args`] with arguments, in the language chosen ([`choose`], which takes effect at once:
+//! the user's choice, or the system's language when the app has it, [`follow_system`]) and else in English, so that a
+//! translation missing a message shows the English one; a key no file has shows as itself, so a missing string is
+//! visible rather than blank. Tests check that the code uses no key the English file lacks, that the file holds no
+//! message the code doesn't use, and that every translation parses and has only messages the English file has.
+//! `book/src/dev/translating.md` says how to add a language.
 //!
 //! Commands' titles, summaries and help texts come from the engine's registry, in English; a translation can override
 //! them with the messages `command-<name>-title`, `command-<name>-summary` and `command-<name>-help`
@@ -20,9 +21,22 @@ use unic_langid::LanguageIdentifier;
 /// The English strings, compiled in.
 pub(crate) const EN_US: &str = include_str!("../locales/en-US/florastack.ftl");
 
-/// The languages the app has strings for: each one's tag, its name in itself, as the Preferences dialog lists them,
-/// and its strings, compiled in. English comes first: it is the default, and what the others fall back on.
-pub const LANGUAGES: [(&str, &str, &str); 1] = [("en-US", "English", EN_US)];
+/// A language the app has strings for.
+#[derive(Clone, Copy, Debug)]
+pub struct Language {
+    /// Its BCP 47 tag: the language alone (`es`) when one translation serves every region, with the region (`pt-BR`)
+    /// when it doesn't.
+    pub tag: &'static str,
+    /// Its name in itself, as the menu and the Preferences dialog list it.
+    pub name: &'static str,
+    /// Whether no one who speaks it has reviewed the translation yet, which the lists say.
+    pub beta: bool,
+    /// Its strings, compiled in.
+    strings: &'static str,
+}
+
+/// The languages the app has strings for. English comes first: it is the default, and what the others fall back on.
+pub const LANGUAGES: [Language; 1] = [Language { tag: "en-US", name: "English", beta: false, strings: EN_US }];
 
 type Bundle = FluentBundle<FluentResource>;
 /// A language other than English, by its tag, and its strings.
@@ -64,25 +78,72 @@ fn chosen() -> &'static RwLock<Chosen> {
     CHOSEN.get_or_init(|| RwLock::new(None))
 }
 
-/// Shows the UI in language `tag`, one of [`LANGUAGES`], from the next frame on; English when the app has no such
-/// language, which it says by returning false.
-pub fn set_language(tag: &str) -> bool {
-    let Some((_, _, text)) = LANGUAGES.iter().find(|(t, ..)| *t == tag) else {
-        use_strings("en-US", "");
-        return false;
-    };
-    use_strings(tag, text);
-    true
+/// The first of the languages `preferred` (BCP 47 tags, or POSIX locales' `es_MX`) that `available` has: the same tag,
+/// or else the same language for another region (`es` for `es-MX`, `pt-BR` for `pt-PT`). What isn't a language tag,
+/// such as the `C` locale, is passed over.
+fn best<'a>(preferred: impl IntoIterator<Item = String>, available: &[&'a str]) -> Option<&'a str> {
+    let parsed: Vec<(LanguageIdentifier, &'a str)> = available.iter().filter_map(|tag| Some((tag.parse().ok()?, *tag))).collect();
+    preferred.into_iter().filter_map(|tag| tag.parse::<LanguageIdentifier>().ok()).find_map(|wanted| {
+        let same = parsed.iter().find(|(id, _)| *id == wanted);
+        same.or_else(|| parsed.iter().find(|(id, _)| id.language == wanted.language)).map(|(_, tag)| *tag)
+    })
+}
+
+/// The languages the user prefers in the system, the first one first, once [`follow_system`] read them.
+static PREFERRED: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Reads the languages the user prefers from the system (in a browser, from the browser), for [`choose`] to follow. The
+/// app calls it when it starts in a window; tests and the offscreen app don't, and are in English on every machine.
+pub fn follow_system() {
+    PREFERRED.get_or_init(|| sys_locale::get_locales().collect());
+}
+
+/// What [`follow_system`] read: nothing until then.
+fn preferred() -> &'static [String] {
+    PREFERRED.get().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// The language the app takes when the user chose none: the system's, or English when the app doesn't have it or
+/// doesn't follow the system.
+pub fn system_language() -> &'static Language {
+    let tag = best(preferred().iter().cloned(), &LANGUAGES.map(|l| l.tag));
+    LANGUAGES.iter().find(|l| Some(l.tag) == tag).unwrap_or(&LANGUAGES[0])
+}
+
+/// The language whose forms Han characters take, which Chinese, Japanese and Korean draw differently: the UI's when it
+/// is written with them, or else the first such language the user prefers in the system, for the file names in it.
+/// `None` when there is neither.
+pub fn han_language() -> Option<String> {
+    han_among(std::iter::once(language()).chain(preferred().iter().cloned()))
+}
+
+/// The first of `tags` that is a language written with Han characters.
+fn han_among(tags: impl IntoIterator<Item = String>) -> Option<String> {
+    tags.into_iter().find(|tag| tag.parse::<LanguageIdentifier>().is_ok_and(|id| ["ja", "ko", "zh"].contains(&id.language.as_str())))
+}
+
+/// Shows the UI in the language `chosen`, the tag of one of [`LANGUAGES`], from the next frame on; in the system's
+/// ([`system_language`]) for `None`, or for a language that this version of the app doesn't have.
+pub fn choose(chosen: Option<&str>) {
+    let language = chosen.and_then(|tag| {
+        let found = LANGUAGES.iter().find(|l| l.tag == tag);
+        if found.is_none() {
+            tracing::warn!("the language {tag} isn't one the app has: following the system's");
+        }
+        found
+    });
+    let language = language.unwrap_or_else(system_language);
+    use_strings(language.tag, language.strings);
 }
 
 /// The language the UI is shown in.
 pub fn language() -> String {
-    chosen().read().unwrap_or_else(PoisonError::into_inner).as_ref().map_or_else(|| LANGUAGES[0].0.to_owned(), |(tag, _)| tag.clone())
+    chosen().read().unwrap_or_else(PoisonError::into_inner).as_ref().map_or_else(|| LANGUAGES[0].tag.to_owned(), |(tag, _)| tag.clone())
 }
 
 /// Shows the UI in `tag` with the strings `text`, falling back on English; English alone for `en-US`.
 fn use_strings(tag: &str, text: &str) {
-    let bundle = (tag != LANGUAGES[0].0).then(|| (tag.to_owned(), Arc::new(bundle_of(tag, text))));
+    let bundle = (tag != LANGUAGES[0].tag).then(|| (tag.to_owned(), Arc::new(bundle_of(tag, text))));
     *chosen().write().unwrap_or_else(PoisonError::into_inner) = bundle;
 }
 
@@ -244,7 +305,8 @@ mod tests {
     #[test]
     fn every_translation_parses_and_has_only_the_english_messages() {
         let english = defined_keys();
-        for (tag, name, text) in LANGUAGES {
+        assert!(!LANGUAGES[0].beta, "English is what the others are checked against");
+        for Language { tag, name, strings: text, .. } in LANGUAGES {
             assert!(tag.parse::<LanguageIdentifier>().is_ok(), "{tag} isn't a language tag");
             assert!(!name.is_empty(), "{tag} has no name");
             assert!(FluentResource::try_new(text.to_owned()).is_ok(), "the {tag} strings have syntax errors");
@@ -267,11 +329,40 @@ mod tests {
         assert_eq!(command_title("test.only", "Only a test"), "Nur ein Test");
         assert_eq!(command_summary("test.only", "Tests."), "Tests.", "English where it has none");
         assert_eq!(tr("action-undo"), english_of("action-undo"), "English for a message it lacks");
-        assert!(!set_language("xx-XX"), "a language the app doesn't have");
-        assert_eq!(language(), "en-US");
+        choose(Some("xx-XX"));
+        assert_eq!(language(), "en-US", "a language the app doesn't have leaves the system's, which tests don't read");
         assert_eq!(tr("test-only-greeting"), "test-only-greeting");
-        assert!(set_language("en-US"));
+        use_strings("de-DE", "test-only-greeting = Hallo { $name }\n");
+        choose(None);
+        assert_eq!(language(), "en-US", "no choice goes back to the system's");
+        use_strings("de-DE", "test-only-greeting = Hallo { $name }\n");
+        choose(Some("en-US"));
+        assert_eq!(language(), "en-US");
         assert!(is_right_to_left("ar-EG") && !is_right_to_left("de"));
+    }
+
+    #[test]
+    fn the_system_s_languages_are_tried_in_order_by_tag_and_then_by_language() {
+        let available = ["en-US", "es", "ja", "pt-BR", "de", "fr"];
+        let best = |preferred: &[&str]| best(preferred.iter().map(|t| (*t).to_owned()), &available);
+        assert_eq!(best(&["es-MX", "en-US"]), Some("es"), "one translation for every region");
+        assert_eq!(best(&["pt-PT"]), Some("pt-BR"), "the language the app has, from another region");
+        assert_eq!(best(&["en-GB", "de-DE"]), Some("en-US"), "English is a language like the others, when preferred");
+        assert_eq!(best(&["nl-NL", "fr-BE", "en-US"]), Some("fr"), "the next one, when the app lacks the first");
+        assert_eq!(best(&["ja_JP"]), Some("ja"), "as POSIX writes it");
+        assert_eq!(best(&["C", "", "not a tag", "de"]), Some("de"), "what isn't a tag is passed over");
+        assert_eq!(best(&["ko-KR"]), None);
+        assert_eq!(best(&[]), None);
+        // The same tag wins over an earlier row of the same language.
+        assert_eq!(super::best(["pt-PT".to_owned()], &["pt-BR", "pt-PT"]), Some("pt-PT"));
+    }
+
+    #[test]
+    fn han_characters_take_the_forms_of_the_ui_s_language_or_the_first_preferred_that_has_them() {
+        let han = |tags: &[&str]| han_among(tags.iter().map(|t| (*t).to_owned()));
+        assert_eq!(han(&["ja", "zh-CN", "ja-JP"]).as_deref(), Some("ja"), "the UI's comes first");
+        assert_eq!(han(&["en-US", "de-DE", "zh-TW", "ja-JP"]).as_deref(), Some("zh-TW"), "with its region, which decides the forms too");
+        assert_eq!(han(&["en-US", "C", "es-MX"]), None);
     }
 
     /// Message `key` in English, read from the English bundle alone.

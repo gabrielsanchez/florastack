@@ -24,6 +24,8 @@ pub mod dialogs;
 pub mod display_profile;
 pub mod export_tab;
 pub mod files;
+#[cfg(not(target_arch = "wasm32"))]
+mod fonts;
 pub mod frame_cache;
 pub mod help;
 pub mod i18n;
