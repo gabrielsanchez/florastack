@@ -45,10 +45,11 @@ pub struct Language {
 }
 
 /// The languages the app has strings for. English comes first: it is the default, and what the others fall back on.
-pub const LANGUAGES: [Language; 3] = [
+pub const LANGUAGES: [Language; 4] = [
     Language { tag: "en-US", name: "English", beta: false, strings: EN_US },
     Language { tag: "es", name: "Español", beta: true, strings: include_str!("../locales/es/florastack.ftl") },
     Language { tag: "pt-BR", name: "Português (Brasil)", beta: true, strings: include_str!("../locales/pt-BR/florastack.ftl") },
+    Language { tag: "fr", name: "Français", beta: true, strings: include_str!("../locales/fr/florastack.ftl") },
 ];
 
 type Bundle = FluentBundle<FluentResource>;
