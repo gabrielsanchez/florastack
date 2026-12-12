@@ -90,8 +90,8 @@ fn item(app: &mut FloraStackApp, ui: &mut egui::Ui, action: Action, enabled: boo
     }
     let shortcut = action.shortcut().map(|s| ui.ctx().format_shortcut(&s)).unwrap_or_default();
     let label = match action {
-        Action::Undo => app.shell.engine().undo_label().map(|w| tr_args("action-undo-named", &[("what", w.to_owned().into())])),
-        Action::Redo => app.shell.engine().redo_label().map(|w| tr_args("action-redo-named", &[("what", w.to_owned().into())])),
+        Action::Undo => app.shell.undo_titles().0.map(|w| tr_args("action-undo-named", &[("what", w.into())])),
+        Action::Redo => app.shell.undo_titles().1.map(|w| tr_args("action-redo-named", &[("what", w.into())])),
         _ => None,
     };
     let button = egui::Button::new(label.unwrap_or_else(|| action.label())).shortcut_text(shortcut);
@@ -158,6 +158,12 @@ fn top_bar(app: &mut FloraStackApp, ui: &mut egui::Ui) {
             item(app, ui, Action::PreviousFrame, true);
             ui.separator();
             item(app, ui, Action::ToggleTheme, true);
+            ui.menu_button(tr("menu-language"), |ui| {
+                let mut chosen = app.prefs.language.clone();
+                crate::preferences::languages(ui, &mut chosen);
+                let ctx = ui.ctx().clone();
+                app.choose_language(&ctx, chosen);
+            });
         });
         ui.menu_button(tr("menu-help"), |ui| {
             item(app, ui, Action::Shortcuts, true);
@@ -195,14 +201,15 @@ fn jobs(app: &mut FloraStackApp, ui: &mut egui::Ui) {
     }
     for job in running.iter().rev() {
         let progress = &job.progress;
-        let mut text = progress.stage.clone().unwrap_or_else(|| job.title.clone());
+        let title = crate::i18n::command_title(&job.command, &job.title);
+        let mut text = progress.stage.as_deref().map_or_else(|| title.clone(), crate::i18n::stage);
         if let Some(eta) = progress.eta_ms {
             text = tr_args("job-eta", &[("stage", text.into()), ("time", duration_text(eta).into())]);
         }
         if job.cancel_requested {
             text = tr("job-cancelling");
         }
-        ui.add(egui::ProgressBar::new(progress.fraction.clamp(0.0, 1.0)).desired_width(220.0).text(text)).on_hover_text(&job.title);
+        ui.add(egui::ProgressBar::new(progress.fraction.clamp(0.0, 1.0)).desired_width(220.0).text(text)).on_hover_text(title);
     }
 }
 

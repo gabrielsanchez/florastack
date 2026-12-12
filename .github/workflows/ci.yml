@@ -71,10 +71,11 @@ jobs:
           key: ${{ env.IMAGE_OS }}
 
       # Mesa's lavapipe, a software Vulkan driver, and the Vulkan loader: the GPU tests' adapter on Linux. And
-      # Python's development library, which the Python extension's tests link (libpython3.x.so).
-      - name: Install a software Vulkan adapter and Python's library
+      # Python's development library, which the Python extension's tests link (libpython3.x.so). And a small Japanese
+      # font with fontconfig, which the app's tests of the system's fonts find it through (Windows and macOS have both).
+      - name: Install a software Vulkan adapter, Python's library and a Japanese font
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends mesa-vulkan-drivers libvulkan1 python3-dev
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends mesa-vulkan-drivers libvulkan1 python3-dev libfontconfig1 fonts-ipafont-gothic
 
       - name: Format
         run: cargo fmt --all --check

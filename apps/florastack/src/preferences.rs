@@ -12,7 +12,7 @@ use florastack_engine::model::Orphans;
 use florastack_engine::{Device, Value, json};
 
 use crate::app::{Dialog, FloraStackApp};
-use crate::i18n::{tr, tr_args};
+use crate::i18n::{LANGUAGES, tr, tr_args};
 use crate::prefs::{DEFAULT_AUTOSAVE_MINUTES, Theme};
 
 /// The memory budgets the dialog allows, in MiB.
@@ -39,7 +39,8 @@ pub struct Form {
     pub source_limit_mb: u32,
     pub autosave_minutes: u32,
     pub theme: Theme,
-    pub language: String,
+    /// The language chosen, `None` to follow the system's.
+    pub language: Option<String>,
     /// Where the viewer's display transform comes from, and the profile file's path as typed.
     pub display: crate::display_profile::Choice,
     pub display_file: String,
@@ -67,7 +68,7 @@ impl Form {
             source_limit_mb: app.prefs.source_limit_mb.unwrap_or(DEFAULT_SOURCE_LIMIT_MB),
             autosave_minutes: app.prefs.autosave_minutes.unwrap_or(DEFAULT_AUTOSAVE_MINUTES),
             theme: app.prefs.theme,
-            language: app.prefs.language.clone().unwrap_or_else(|| crate::i18n::LANGUAGES[0].0.to_owned()),
+            language: app.prefs.language.clone(),
             display_file: match &app.prefs.display_profile {
                 crate::display_profile::Choice::File(path) => path.display().to_string(),
                 _ => String::new(),
@@ -87,6 +88,25 @@ impl Form {
 /// moved to the trash.
 pub(crate) fn drive_warning(drive: &str) -> &'static str {
     if drive == "network" { "drive-network" } else { "drive-removable" }
+}
+
+/// The choice that follows the system's language, with the language that is now.
+fn follow_label() -> String {
+    tr_args("language-system", &[("name", crate::i18n::system_language().name.into())])
+}
+
+/// A language's name as the lists show it, marked when its translation is yet to be reviewed (`beta`).
+fn language_label(name: &str, beta: bool) -> String {
+    if beta { tr_args("language-beta", &[("name", name.into())]) } else { name.to_owned() }
+}
+
+/// The languages to choose from, which the dialog and View > Language list: the system's, and each of the app's under
+/// its own name, so that it is found whatever language the UI is in.
+pub(crate) fn languages(ui: &mut egui::Ui, chosen: &mut Option<String>) {
+    ui.selectable_value(chosen, None, follow_label());
+    for language in LANGUAGES {
+        ui.selectable_value(chosen, Some(language.tag.to_owned()), language_label(language.name, language.beta));
+    }
 }
 
 /// A heading of the dialog's sections.
@@ -116,12 +136,9 @@ pub fn dialog(app: &mut FloraStackApp, ui: &mut egui::Ui, mut form: Form) -> (bo
         });
         ui.horizontal(|ui| {
             ui.label(tr("prefs-language"));
-            let shown = crate::i18n::LANGUAGES.iter().find(|(id, ..)| *id == form.language).map_or(form.language.as_str(), |(_, name, _)| name);
-            egui::ComboBox::from_id_salt("prefs.language").selected_text(shown).show_ui(ui, |ui| {
-                for (id, name, _) in crate::i18n::LANGUAGES {
-                    ui.selectable_value(&mut form.language, id.to_owned(), name);
-                }
-            });
+            let chosen = LANGUAGES.iter().find(|l| form.language.as_deref() == Some(l.tag));
+            let shown = chosen.map_or_else(follow_label, |l| language_label(l.name, l.beta));
+            egui::ComboBox::from_id_salt("prefs.language").selected_text(shown).show_ui(ui, |ui| languages(ui, &mut form.language));
         });
         display(app, ui, &mut form);
         section(ui, "prefs-privacy");
@@ -291,6 +308,14 @@ impl FloraStackApp {
         self.dialog = Some(Dialog::Preferences(Box::new(form)));
     }
 
+    /// Shows the UI in the language `chosen`, or the system's for `None`, from the next frame on, and remembers it.
+    pub fn choose_language(&mut self, ctx: &egui::Context, chosen: Option<String>) {
+        if self.prefs.language != chosen {
+            self.prefs.language = chosen;
+            self.use_language(ctx);
+        }
+    }
+
     /// Applies the dialog's settings and remembers them: the device and the memory budget when they were changed
     /// (`compute.set`), the cache folder when it was changed (`cache.setFolder`; the app's local data folder when it
     /// was emptied), autosave, the theme and the language. Whether the engine took them all: the dialog stays open
@@ -328,12 +353,7 @@ impl FloraStackApp {
         self.prefs.temporary_gib = (form.temporary_gib != crate::prefs::DEFAULT_TEMPORARY_GIB).then_some(form.temporary_gib);
         self.prefs.autosave_minutes = (form.autosave_minutes != DEFAULT_AUTOSAVE_MINUTES).then_some(form.autosave_minutes);
         self.set_autosave();
-        self.prefs.language = Some(form.language.clone()).filter(|l| l != crate::i18n::LANGUAGES[0].0);
-        // The UI shows the language from the next frame on.
-        if crate::i18n::language() != form.language {
-            crate::i18n::set_language(&form.language);
-            ctx.request_repaint();
-        }
+        self.choose_language(ctx, form.language.clone());
         if self.prefs.display_profile == form.display {
             // The same file may have been calibrated again: read it again.
             self.display.refresh();
@@ -345,5 +365,16 @@ impl FloraStackApp {
             crate::app::apply_theme(ctx, form.theme);
         }
         applied
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_translation_yet_to_be_reviewed_says_so_in_the_lists() {
+        assert_eq!(language_label("Deutsch", true), "Deutsch (beta)");
+        assert_eq!(language_label("Deutsch", false), "Deutsch");
     }
 }

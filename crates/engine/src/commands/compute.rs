@@ -8,7 +8,7 @@ use serde::Deserialize;
 use super::check_path;
 use crate::compute::{Compute, ComputeInfo, Device};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::registry::{CommandSpec, Effects, Meta, NoParams, Params};
 use crate::session::Session;
 
@@ -154,5 +154,5 @@ fn test(session: &Session, p: TestParams) -> Result<JobPlan<ComputeInfo>, Comman
         let info = ComputeInfo::of(&compute, &tiling);
         Ok(commit(move |_: &mut Session| Ok(info)))
     })
-    .stages(&[("Testing the GPU", 1.0)]))
+    .stages(&[(Stage::TestingTheGPU, 1.0)]))
 }

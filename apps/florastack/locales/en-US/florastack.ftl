@@ -13,6 +13,8 @@ menu-file = File
 menu-edit = Edit
 menu-stack = Stack
 menu-view = View
+# In a translation, keep "Language" beside your language's word for it, so that someone who can't read the UI finds it.
+menu-language = Language
 menu-help = Help
 menu-recent = Recent projects
 menu-recent-none = No recent projects
@@ -596,6 +598,10 @@ prefs-theme = Theme
 prefs-theme-dark = Dark
 prefs-theme-light = Light
 prefs-language = Language
+# The choice that follows the system's language; { $name } is that language's name.
+language-system = System default ({ $name })
+# A language whose translation no one who speaks it has reviewed yet.
+language-beta = { $name } (beta)
 prefs-display = Display profile
 prefs-display-automatic = Automatic
 tip-display-automatic = The profile your system has for the display the window is on, looked up again when the window moves to another display.

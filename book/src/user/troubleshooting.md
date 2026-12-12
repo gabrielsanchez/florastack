@@ -139,6 +139,9 @@ A file reported as "damaged or not a valid" file is truncated or corrupt: copy i
   preferences.
 - **Stacking is slow or the computer sluggish.** See [GPU, memory and the cache](performance.md): a larger memory
   budget on a dedicated machine, a smaller one on a busy one, and a fast drive for the cache.
+- **Boxes instead of characters** in file or project names. FloraStack draws scripts its own fonts lack with your
+  system's, and none installed has these. Install one (on Debian and Ubuntu, `fonts-noto-cjk` for Chinese, Japanese and
+  Korean, and `fontconfig` if it is missing) and start FloraStack again.
 - **The desktop app prints nothing in a Windows terminal.** It is a windowed program: redirect its output
   (`florastack.exe --version | more`), or use `florastack-cli`.
 - **Something else.** Run with `FLORASTACK_LOG=debug` set for a detailed log on standard error, and

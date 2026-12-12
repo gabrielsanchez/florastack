@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::stack::{Chosen, StackPlan, Units};
 use crate::adjust::{AdjustChanges, AdjustSession, FOCUS_DEPTH, Placement, adjustments, renderer};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::registry::{CommandSpec, Meta, NoParams, Params, Requires};
 use crate::session::Session;
 
@@ -581,7 +581,7 @@ fn map_depth(session: &Session, _: NoParams) -> Result<JobPlan<DepthMapped>, Com
             Ok(mapped)
         }))
     });
-    Ok(job.stages(&[("Measuring focus", 0.95), ("Mapping", 0.05)]))
+    Ok(job.stages(&[(Stage::MeasuringFocus, 0.95), (Stage::Mapping, 0.05)]))
 }
 
 fn open_session(session: &Session) -> Result<&AdjustSession, CommandError> {
@@ -665,7 +665,7 @@ fn open(session: &Session, p: OutputParams) -> Result<JobPlan<Opened>, CommandEr
             Ok(opened)
         }))
     });
-    Ok(job.stages(&[("Reading", 1.0)]))
+    Ok(job.stages(&[(Stage::Reading, 1.0)]))
 }
 
 /// Adjusting closed.
@@ -825,7 +825,7 @@ fn preview(session: &Session, p: PreviewParams) -> Result<JobPlan<Previewed>, Co
             Ok(previewed)
         }))
     });
-    Ok(job.stages(&[("Rendering", 1.0)]))
+    Ok(job.stages(&[(Stage::Rendering, 1.0)]))
 }
 
 /// A point of the output, as fractions of its width and height.

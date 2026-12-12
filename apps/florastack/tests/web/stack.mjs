@@ -53,6 +53,10 @@ try {
   timings.start = Date.now() - start;
   const threads = await within(page.evaluate(() => navigator.hardwareConcurrency), 30_000, 'reading the cores');
   console.log(`the app runs, ${threads} threads, after ${timings.start} ms`);
+  const language = await within(page.evaluate(() => document.documentElement.lang), 30_000, "reading the page's language");
+  if (language !== 'en-US') {
+    throw new Error(`the page says it is in "${language}", not in the app's language`);
+  }
 
   // The test's PNG frames, or a real stack's camera files to time it on (run by hand with FLORASTACK_FRAMES).
   const files = readdirSync(frames).filter((f) => /\.(png|jpe?g|tiff?)$/i.test(f)).sort().map((f) => join(frames, f));
