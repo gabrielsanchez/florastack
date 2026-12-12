@@ -1237,8 +1237,16 @@ pub(crate) mod tests {
         assert_eq!(zoomed_center(center, Vec2::ZERO, 1.0, 4.0), center, "about the center, the center stays");
     }
 
-    /// A device on any adapter (`WGPU_ADAPTER_NAME` picks one by name), or why there is none.
+    /// A device on any adapter (`WGPU_ADAPTER_NAME` picks one by name), or why there is none: the same one for every
+    /// test of the binary, as in florastack-gpu's tests. A device for each test, made and dropped by tests running at
+    /// once, crashed the test binary now and then on Mesa's lavapipe in CI (a segmentation fault). Error scopes are
+    /// the thread's own, so tests on other threads don't see each other's errors.
     pub(crate) fn device() -> Result<(wgpu::Device, wgpu::Queue), String> {
+        static DEVICE: std::sync::OnceLock<Result<(wgpu::Device, wgpu::Queue), String>> = std::sync::OnceLock::new();
+        DEVICE.get_or_init(new_device).clone()
+    }
+
+    fn new_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
         let backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::DX12;
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = backends;
