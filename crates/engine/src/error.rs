@@ -140,8 +140,27 @@ impl From<StackError> for CommandError {
 }
 
 impl CommandError {
-    /// A stable, machine-readable name for the kind of error: `unknownCommand`, `params`, `unavailable`, `conflict`,
-    /// `notFound`, `cancelled`, `project`, `frame`, `codec`, `raw`, `align`, `stack`, `retouch`, `internal`.
+    /// Every [`CommandError::code`], for clients that say in their own words what kind of error it is.
+    pub const CODES: [&'static str; 16] = [
+        "unknownCommand",
+        "params",
+        "unavailable",
+        "conflict",
+        "notFound",
+        "forbidden",
+        "cancelled",
+        "project",
+        "frame",
+        "codec",
+        "raw",
+        "align",
+        "stack",
+        "retouch",
+        "adjust",
+        "internal",
+    ];
+
+    /// A stable, machine-readable name for the kind of error, one of [`CommandError::CODES`].
     pub fn code(&self) -> &'static str {
         match self {
             CommandError::UnknownCommand { .. } => "unknownCommand",
@@ -232,6 +251,15 @@ pub struct ErrorInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_codes_are_those_the_errors_give() {
+        // What `code` returns, read from its source, as its match has no list to compare with.
+        let source = include_str!("error.rs");
+        let body = source.split("pub fn code(&self)").nth(1).unwrap().split("/// The command the error is about").next().unwrap();
+        let given: std::collections::BTreeSet<&str> = body.split("=> \"").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+        assert_eq!(given, CommandError::CODES.into_iter().collect());
+    }
 
     #[test]
     fn errors_keep_their_causes() {

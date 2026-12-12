@@ -23,12 +23,17 @@ const FLATHUB: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 /// The PNG icon sizes, next to the SVG (Flatpak accepts up to 512).
 const ICON_SIZES: [u32; 5] = [48, 64, 128, 256, 512];
 
-/// Libraries that the binaries open at run time rather than link (graphics, windowing, input), so that no
+/// Libraries that the binaries open at run time rather than link (graphics, windowing, input, fonts), so that no
 /// dependency scanner finds them: Debian packages, then RPM's distribution-independent capabilities.
 const DEB_RECOMMENDS: &str =
-    "libvulkan1 | libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0 | libx11-6, libxcursor1, libxi6, libxrandr2";
-const RPM_RECOMMENDS: [&str; 4] =
-    ["libvulkan.so.1()(64bit)", "libxkbcommon.so.0()(64bit)", "libxkbcommon-x11.so.0()(64bit)", "libwayland-client.so.0()(64bit)"];
+    "libvulkan1 | libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0 | libx11-6, libxcursor1, libxi6, libxrandr2, libfontconfig1";
+const RPM_RECOMMENDS: [&str; 5] = [
+    "libvulkan.so.1()(64bit)",
+    "libxkbcommon.so.0()(64bit)",
+    "libxkbcommon-x11.so.0()(64bit)",
+    "libwayland-client.so.0()(64bit)",
+    "libfontconfig.so.1()(64bit)",
+];
 
 /// libgphoto2's packages: Debian 13 and Ubuntu 24.04 renamed it for 64-bit time; RPM distributions provide it by soname.
 const DEB_GPHOTO: &str = "libgphoto2-6t64 | libgphoto2-6";

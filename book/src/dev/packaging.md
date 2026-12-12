@@ -25,7 +25,7 @@ both executables' subsystem before packaging them. Started from a terminal, the 
 prints nothing (`--help`, `--version`, the log), unless its output is redirected: `florastack.exe --version | more`.
 
 The Linux binaries are built on Ubuntu 22.04, so they need glibc 2.35 or newer. The .deb depends on that `libc6`,
-on `libgphoto2-6t64 | libgphoto2-6`, and recommends the graphics and windowing libraries that the app loads at run
+on `libgphoto2-6t64 | libgphoto2-6`, and recommends the graphics, windowing and font libraries that the app loads at run
 time; the .rpm requires `libgphoto2.so.6()(64bit)`, which every RPM distribution provides under its own package name.
 The Flatpak runs on the freedesktop.org 26.08 runtime from Flathub, with access to the home folder, the GPU and USB
 devices, and no network.

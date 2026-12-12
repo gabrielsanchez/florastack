@@ -106,6 +106,7 @@ opening a window or needing a display server. `--width 1200 --height 720` sets i
 A hardware or software adapter is required; Windows WARP and Mesa lavapipe work. `ui.screenshot` uses that rendered
 texture, including the GPU image viewer. In a windowed app it captures the rendered viewport. Wait for
 `ui.state.ready` after selecting an image before requesting its screenshot.
+The offscreen UI is in English unless `--language` gives another language's tag (`--language es`).
 `--temporary-projects FOLDER` isolates unnamed projects from the normal desktop data directory; the screenshot script uses it.
 
 The screenshots in the README and this guide are made by a script through control, which loads, aligns and stacks

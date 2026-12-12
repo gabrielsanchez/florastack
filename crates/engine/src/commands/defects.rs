@@ -18,7 +18,7 @@ use super::align::Plan;
 use super::output::write_atomically;
 use super::{absolute, check_path, display};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::project::{
     MaskSource, MaskSummary, align_settings, defect_mask_ref, defects_map, develop_record, mask_summary, read_defect_mask, read_mask_file,
     store_defect_mask, stored_alignment,
@@ -150,7 +150,7 @@ fn detect(session: &Session, _: NoParams) -> Result<JobPlan<Mask>, CommandError>
             Ok(Mask { summary })
         }))
     });
-    Ok(job.stages(&[("Finding dust and hot pixels", 1.0)]).locks(Aspects::FRAMES.union(Aspects::DEVELOP).union(Aspects::ALIGN)))
+    Ok(job.stages(&[(Stage::FindingDustAndHotPixels, 1.0)]).locks(Aspects::FRAMES.union(Aspects::DEVELOP).union(Aspects::ALIGN)))
 }
 
 /// An image file.
@@ -198,7 +198,7 @@ fn import(session: &Session, p: ImportParams) -> Result<JobPlan<Mask>, CommandEr
             Ok(Mask { summary })
         }))
     });
-    Ok(job.stages(&[("Reading the mask", 1.0)]).locks(Aspects::ALIGN))
+    Ok(job.stages(&[(Stage::ReadingTheMask, 1.0)]).locks(Aspects::ALIGN))
 }
 
 /// Where to write the mask.
@@ -247,7 +247,7 @@ fn export(session: &Session, p: ExportParams) -> Result<JobPlan<Written>, Comman
         let written = Written { path: display(&path), bytes: encoded.bytes.len() as u64 };
         Ok(commit(move |_: &mut Session| Ok(written)))
     });
-    Ok(job.stages(&[("Writing the mask", 1.0)]))
+    Ok(job.stages(&[(Stage::WritingTheMask, 1.0)]))
 }
 
 /// Whether a mask was removed.

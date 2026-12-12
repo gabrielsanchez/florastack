@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::batch::{self, BatchResult, unavailable};
 use super::watch::{self, WatchParams};
-use crate::jobs::{JobContext, JobPlan, Lane, commit};
+use crate::jobs::{JobContext, JobPlan, Lane, Stage, commit};
 use crate::registry::{CommandSpec, Effects, Meta, NoParams, Params};
 use crate::{CommandError, Invalid, Session};
 
@@ -391,7 +391,7 @@ fn run(session: &Session, p: Sequence) -> Result<JobPlan<BatchResult>, CommandEr
             Ok(commit(move |_| Ok(result)))
         })
     })
-    .stages(&[("Shooting and stacking previews", 1.0)]))
+    .stages(&[(Stage::ShootingAndStackingPreviews, 1.0)]))
 }
 
 fn await_count(rx: &Receiver<usize>, wanted: usize, timeout: Duration, monitor: &dyn Monitor) -> Result<(), CommandError> {

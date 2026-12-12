@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::check_name;
 use super::stack::{Chosen, StackPlan, Units};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::project::{stack_settings, write_image_in};
 use crate::registry::{CommandSpec, Meta, NoParams, Params, Requires};
 use crate::retouch::{
@@ -263,7 +263,7 @@ fn open(session: &Session, p: OpenParams) -> Result<JobPlan<Opened>, CommandErro
             Ok(opened)
         }))
     });
-    Ok(job.stages(&[("Painting strokes", 1.0)]).locks(florastack_project::Aspects::RETOUCH))
+    Ok(job.stages(&[(Stage::PaintingStrokes, 1.0)]).locks(florastack_project::Aspects::RETOUCH))
 }
 
 /// The sharpest map in `reference`, for an output of `size` whose frames are `frames`; `None` when it can't be read.
@@ -380,7 +380,7 @@ fn set_source(session: &Session, p: SourceParams) -> Result<JobPlan<SourceSet>, 
             Ok(SourceSet { source, loaded: how })
         }))
     });
-    Ok(job.stages(&[("Loading the source", 1.0)]))
+    Ok(job.stages(&[(Stage::LoadingTheSource, 1.0)]))
 }
 
 /// What `retouch.repaint` did.
@@ -435,7 +435,7 @@ fn repaint(session: &Session, _: NoParams) -> Result<JobPlan<Repainted>, Command
             Ok(Repainted { loaded: names, failed })
         }))
     });
-    Ok(job.stages(&[("Loading the sources", 1.0)]))
+    Ok(job.stages(&[(Stage::LoadingTheSources, 1.0)]))
 }
 
 /// Refuses painting while the result waits to be painted again (`retouch.repaint`), starting that job again if it
@@ -551,7 +551,7 @@ fn map_focus(session: &Session, _: NoParams) -> Result<JobPlan<Mapped>, CommandE
             Ok(mapped)
         }))
     });
-    Ok(job.stages(&[("Measuring focus", 0.95), ("Mapping", 0.05)]))
+    Ok(job.stages(&[(Stage::MeasuringFocus, 0.95), (Stage::Mapping, 0.05)]))
 }
 
 /// Part of a stroke, as it is drawn.

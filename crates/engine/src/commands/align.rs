@@ -42,7 +42,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::CommandError;
 use crate::frames::FrameReader;
-use crate::jobs::{Commit, JobContext, JobPlan, Lane, commit};
+use crate::jobs::{Commit, JobContext, JobPlan, Lane, Stage, commit};
 use crate::project::{
     FrameMotion, MaskSource, MaskSummary, ProjectDataError, Stale, align_settings, alignment_edit, chosen_master, defect_mask_ref, defects_map,
     develop_record, made_from, motion_map, preview_key, read_defect_mask, reorder_edit, stale_alignment, store_defect_mask, stored_alignment,
@@ -694,10 +694,10 @@ fn locks() -> Aspects {
 }
 
 /// The stages of an alignment job: finding the defects when it detects them, then the passes it names.
-fn stages(plan: &Plan, passes: &'static [(&'static str, f32)]) -> Vec<(&'static str, f32)> {
+fn stages(plan: &Plan, passes: &'static [(Stage, f32)]) -> Vec<(Stage, f32)> {
     let mut stages = Vec::with_capacity(passes.len() + 1);
     if plan.detects() {
-        stages.push(("Finding dust and hot pixels", 0.3));
+        stages.push((Stage::FindingDustAndHotPixels, 0.3));
     }
     stages.extend(passes.iter().copied());
     stages
@@ -769,7 +769,7 @@ fn reorder_job<T: Serialize + Send + 'static>(
             Ok(outcome(summary))
         }))
     });
-    Ok(Some(job.stages(&[("Ordering the stack", 1.0)]).locks(locks())))
+    Ok(Some(job.stages(&[(Stage::OrderingTheStack, 1.0)]).locks(locks())))
 }
 
 /// Which frame to make the master.
@@ -828,7 +828,7 @@ fn set_master(session: &Session, p: MasterParams) -> Result<JobPlan<MasterSet>, 
             Ok(MasterSet { chosen_master: chosen, master, reordered: false })
         }))
     })
-    .stages(&[("Choosing the master", 1.0)])
+    .stages(&[(Stage::ChoosingTheMaster, 1.0)])
     .locks(locks()))
 }
 
@@ -840,7 +840,7 @@ fn run(session: &Session, _: NoParams) -> Result<JobPlan<Aligned>, CommandError>
     if !plan.settings.enabled {
         return Ok(as_shot(plan));
     }
-    let stages = stages(&plan, &[("Aligning frames", 1.0)]);
+    let stages = stages(&plan, &[(Stage::AligningFrames, 1.0)]);
     let job = JobPlan::new(move |ctx| {
         let mut stage = 0;
         if plan.detects() {
@@ -861,7 +861,7 @@ fn run(session: &Session, _: NoParams) -> Result<JobPlan<Aligned>, CommandError>
 /// `align.run` with alignment turned off: reads every frame, to check that they all have the same size and to write
 /// their previews, and records them as shot (`StackAlignment::as_shot`), ordered and framed as any run is.
 fn as_shot(mut plan: Plan) -> JobPlan<Aligned> {
-    let stages = stages(&plan, &[("Checking frames", 1.0)]);
+    let stages = stages(&plan, &[(Stage::CheckingFrames, 1.0)]);
     let job = JobPlan::new(move |ctx| {
         let mut stage = 0;
         if plan.detects() {
@@ -949,7 +949,7 @@ pub(super) fn capture_spec() -> CommandSpec {
                 *guard = Some(Capture::Aligning(ids.clone(), aligner));
                 plan.commit(ids, &alignment, false)
             })
-            .stages(&[("Aligning arriving frames", 1.0)])
+            .stages(&[(Stage::AligningArrivingFrames, 1.0)])
             .locks(locks()))
         },
     )
@@ -981,7 +981,8 @@ fn sort_by_scale(session: &Session, _: NoParams) -> Result<JobPlan<Aligned>, Com
         ));
     }
     let known = known_order(session, &plan.ids)?;
-    let passes: &[(&str, f32)] = if known.is_some() { &[("Aligning frames", 1.0)] } else { &[("Measuring scales", 0.5), ("Aligning frames", 0.5)] };
+    let passes: &[(Stage, f32)] =
+        if known.is_some() { &[(Stage::AligningFrames, 1.0)] } else { &[(Stage::MeasuringScales, 0.5), (Stage::AligningFrames, 0.5)] };
     let stages = stages(&plan, passes);
     let job = JobPlan::new(move |ctx| {
         let mut stage = 0;

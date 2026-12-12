@@ -192,6 +192,11 @@ impl History {
         self.redo.last().map(|s| s.label.as_str())
     }
 
+    /// The commands that made the step an undo would undo now, and the one a redo would redo.
+    pub(crate) fn commands(&self) -> (Option<&'static str>, Option<&'static str>) {
+        (self.undo.last().map(|s| s.command), self.redo.last().map(|s| s.command))
+    }
+
     /// The undo steps (newest first) and the redo steps (next first), as their labels and the commands that made them.
     pub(crate) fn steps(&self) -> (StepList, StepList) {
         let list = |steps: &[Step]| steps.iter().rev().map(|s| (s.label.clone(), s.command)).collect();

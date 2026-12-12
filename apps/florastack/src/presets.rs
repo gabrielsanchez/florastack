@@ -147,13 +147,24 @@ pub fn batch_preset(source: &Source) -> String {
 }
 
 impl FloraStackApp {
-    /// The built-in presets (`preset.list`), asked of the engine once.
+    /// The built-in presets (`preset.list`), asked of the engine once, with their names and descriptions in the UI's
+    /// language.
     pub fn built_in_presets(&mut self) -> Vec<Value> {
         if self.built_in.is_none() {
             let listed = self.shell.run("preset.list", json!({})).unwrap_or(Value::Null);
             self.built_in = Some(listed["presets"].as_array().cloned().unwrap_or_default());
         }
-        self.built_in.clone().unwrap_or_default()
+        // The engine's are kept, and translated here each time, as the language may change.
+        let mut presets = self.built_in.clone().unwrap_or_default();
+        for preset in &mut presets {
+            let Some(id) = preset["id"].as_str().map(str::to_owned) else { continue };
+            for kind in ["name", "description"] {
+                if let Some(english) = preset[kind].as_str() {
+                    preset[kind] = crate::i18n::preset_text(&id, kind, english).into();
+                }
+            }
+        }
+        presets
     }
 
     /// Opens the dialog that applies the preset from `source`, with the groups it holds.

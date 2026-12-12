@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::queue::{Done, Journal, Kind, Request, Workspace};
 use super::{MAX_ITEMS, absolute, check_path, display};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobContext, JobPlan, Lane, commit};
+use crate::jobs::{JobContext, JobPlan, Lane, Stage, commit};
 use crate::registry::{CommandSpec, Effects, Meta, Params};
 use crate::{Dispatched, Engine, Session};
 
@@ -420,7 +420,7 @@ fn run(session: &Session, p: BatchParams) -> Result<JobPlan<BatchResult>, Comman
         let result = result?;
         Ok(commit(move |_| Ok(result)))
     })
-    .stages(&[("Processing stack queue", 1.0)]))
+    .stages(&[(Stage::ProcessingStackQueue, 1.0)]))
 }
 
 /// Works through the queue from the first stack the journal doesn't have done, then publishes it.

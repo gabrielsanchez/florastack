@@ -33,6 +33,7 @@ egui-wgpu.workspace = true
 rfd.workspace = true
 fluent-bundle.workspace = true
 unic-langid.workspace = true
+sys-locale.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
@@ -45,6 +46,7 @@ pollster.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 arboard.workspace = true
+egui_system_font_provider.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys.workspace = true
