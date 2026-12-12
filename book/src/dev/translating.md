@@ -11,7 +11,9 @@ code never names.
    `<tag>` is the language's BCP 47 tag: the language alone (`de`, `fr`, `es`) when one translation serves every
    region, with the region (`pt-BR`) when it doesn't.
 2. Translate the messages' values; keep the keys, the `{ $argument }` placeholders and the selectors' variants
-   (`[one]`, `*[other]`), adding the variants your language's plural rules need.
+   (`[one]`, `*[other]`), adding the variants your language's plural rules need. A language that counts 0 with the
+   singular, such as French and Portuguese, writes "one file" as an exact `[1]` variant, so that none reads "0 files";
+   one without plural forms, such as Japanese, keeps `*[other]` alone.
 3. Add a row to `LANGUAGES` in `apps/florastack/src/i18n.rs`, after English: the tag, the language's name in itself,
    whether it is `beta`, and `include_str!` of the new file. A translation is beta, and the lists say so, until
    someone who speaks the language has reviewed it.
@@ -87,8 +89,9 @@ In the browser, eframe draws these characters with the browser's fonts, and the 
 forms: a Chrome that prefers English and Chinese shows Chinese ones even with the app in Japanese, since the canvas
 that eframe draws them on isn't part of the page and doesn't take its `lang`.
 
-The app's tests draw with the bundled fonts alone, and fail on a character those lack. One that is about the system's
-fonts calls `FloraStackApp::use_system_fonts`, and `skip!(Font, ...)` where none is installed. The offscreen app uses the
+The app's tests draw with the bundled fonts alone, and fail on a character those lack. One that shows Japanese, the
+language list's 日本語 included, calls `japanese_fonts` (`apps/florastack/tests/common`), which draws with the system's
+fonts as the window does and records `skip!(Font, ...)` where none installed has Japanese. The offscreen app uses the
 system's fonts, as the window does.
 
 Languages written right to left get Unicode isolation marks around the values filled into messages.
