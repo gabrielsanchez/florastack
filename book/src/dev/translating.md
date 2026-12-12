@@ -35,6 +35,44 @@ code never names.
 
 To correct a translation, edit its `florastack.ftl` and run the same test.
 
+## Translating the guide
+
+The guide's introduction and user guide (`book/src/README.md` and `book/src/user/`) are translated too, so far into
+Spanish (`book/i18n/es/`); the developer guide and the references stay in English. A language's folder holds:
+
+- `language.toml`: the language's name in itself, for the language menu, the book's description, and the two notes a
+  page shows under its title: `beta` while no one who speaks the language has reviewed the translation (leave it out
+  once someone has), and `stale` on a page whose English changed after it was translated. `{english}` in them is the
+  address of the English page.
+- `src/SUMMARY.md`: the chapters of `book/src/SUMMARY.md`, in their order, with translated titles; the chapters that
+  aren't translated keep their English titles and are the English pages in that language's book.
+- `src/README.md` and `src/user/*.md`: every page of the introduction and the user guide.
+
+`cargo xtask book` builds each language's book from a copy of the English sources with its pages over them, into
+`target/book/<tag>/` beside the English book, and checks their links with the English book's. The menu bar of every
+page has a language menu (`book/languages.js`), which opens the same page in another language. The app's "?" help
+windows show the Stack tab's page in the UI's language: `TRANSLATED` in `apps/florastack/src/help.rs` lists the pages
+it builds in.
+
+A translated page follows its English page closely, which `cargo xtask book` and a test of xtask check:
+
+- Its first line records the English page it was translated from, as the first 12 hex digits of the SHA-256 of its
+  text (with Unix line endings): `<!-- source: 15a044813917 -->`. When the English page changes, the build lists the
+  translations it leaves out of date, with the hash to record once they are brought up to date, and shows them with
+  the `stale` note meanwhile. `git log -p book/src/<page>` shows what changed.
+- Every heading keeps the English heading's level and ID, written after it: `## Umbral de contraste
+  {#contrast-threshold}`. Links between pages, links from other languages' pages and the app's "?" buttons then find
+  the same section in every language.
+- Code blocks stay exactly as they are, comments included, and every link and image keeps its target; their text, alt
+  text and titles are translated. A link to a page the language doesn't translate leads to the English page, and says
+  so: "(en inglés)".
+- Buttons, menus and settings are named as the app shows them in that language, from its `florastack.ftl`, and the
+  same glossary applies. Names the engine gives (`Pyramid`, "Layer 1") and the engine's messages stay in English, as
+  the app shows them.
+
+To add a language, copy `book/i18n/es/` to `book/i18n/<tag>/`, with the app's tag for the language, translate its
+`language.toml` and pages, add the language to `book/languages.js`, and add its Stack tab page to `TRANSLATED`.
+
 ## Messages a translation lacks
 
 A translation need not be complete: a message it lacks shows in English. It says so with a comment line for each, so

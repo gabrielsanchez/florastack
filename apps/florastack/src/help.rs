@@ -1,5 +1,7 @@
 //! The Stack tab's guide, bundled with the app: `book/src/user/stack-tab.md`, built in at compile time, so that a
-//! setting's "?" opens its section in a window, without a network and in the words of the version running. The page
+//! setting's "?" opens its section in a window, without a network and in the words of the version running, and its
+//! translations in `book/i18n/`, shown in the UI's language: their headings keep the English IDs (`{#radius}`), so
+//! that a "?" finds its section in every language, and a section a translation lacks shows in English. The page
 //! is plain Markdown (headings, paragraphs, lists, bold, italics, code and links), which this draws itself: a link
 //! to another section of the page opens it in the window, and a link elsewhere opens in the browser, as does the
 //! whole guide online.
@@ -10,6 +12,36 @@ use crate::i18n::tr;
 
 /// The Stack tab's page of the guide.
 pub const STACK_TAB: &str = include_str!("../../../book/src/user/stack-tab.md");
+
+/// The page in the languages the user guide is translated into, by the app's tag for the language
+/// ([`crate::i18n::LANGUAGES`]) and the book's folder for it (`book/i18n/<folder>/`).
+pub const TRANSLATED: &[Translation] = &[Translation { tag: "es", folder: "es", page: include_str!("../../../book/i18n/es/src/user/stack-tab.md") }];
+
+/// The Stack tab's page in another language.
+pub struct Translation {
+    /// The app's tag for the language.
+    pub tag: &'static str,
+    /// Its folder in `book/i18n/`.
+    pub folder: &'static str,
+    /// The page.
+    pub page: &'static str,
+}
+
+/// The page's translation into the language `tag`, if the guide has one.
+pub fn translation(tag: &str) -> Option<&'static Translation> {
+    TRANSLATED.iter().find(|t| t.tag == tag)
+}
+
+/// The page's path in the repository in the language `tag`: its translation's, or the English one.
+pub fn page_path(tag: &str) -> String {
+    translation(tag).map_or_else(|| "book/src/user/stack-tab.md".to_owned(), |t| format!("book/i18n/{}/src/user/stack-tab.md", t.folder))
+}
+
+/// The section `anchor` in the language `tag`, or in English when the page isn't translated into it or the translation
+/// lacks the section.
+pub fn section_in(tag: &str, anchor: &str) -> Option<(&'static str, &'static str)> {
+    translation(tag).and_then(|t| section(t.page, anchor)).or_else(|| section(STACK_TAB, anchor))
+}
 
 /// Where the window's open section is kept, between frames: egui's memory, since the "?" buttons that open it are
 /// drawn deep in the tab with no access to the app's state.
@@ -42,6 +74,16 @@ pub fn anchor(heading: &str) -> String {
         .collect()
 }
 
+/// A `## ` heading's title and anchor: the ID it names (`Umbral de contraste {#contrast-threshold}`), as the
+/// translations' headings do, or else [`anchor`]'s of its text.
+pub fn heading(line: &str) -> (&str, String) {
+    let line = line.trim();
+    match line.strip_suffix('}').and_then(|l| l.rsplit_once("{#")) {
+        Some((title, id)) => (title.trim(), id.to_owned()),
+        None => (line, anchor(line)),
+    }
+}
+
 /// The section of `page` whose `## ` heading has `anchor`: its heading and its text, up to the next such heading.
 pub fn section<'a>(page: &'a str, anchor: &str) -> Option<(&'a str, &'a str)> {
     let mut found: Option<(&str, usize)> = None;
@@ -49,12 +91,13 @@ pub fn section<'a>(page: &'a str, anchor: &str) -> Option<(&'a str, &'a str)> {
     for line in page.split_inclusive('\n') {
         let start = at;
         at += line.len();
-        let Some(heading) = line.strip_prefix("## ") else { continue };
+        let Some(line) = line.strip_prefix("## ") else { continue };
         if let Some((title, from)) = found {
             return Some((title, page.get(from..start)?.trim()));
         }
-        if self::anchor(heading) == anchor {
-            found = Some((heading.trim(), at));
+        let (title, id) = heading(line);
+        if id == anchor {
+            found = Some((title, at));
         }
     }
     found.and_then(|(title, from)| Some((title, page.get(from..)?.trim())))
@@ -195,7 +238,7 @@ fn follow(ctx: &egui::Context, target: &str) {
 pub fn show(ctx: &egui::Context) {
     let Some(shown) = shown(ctx) else { return };
     let mut open = true;
-    let section = section(STACK_TAB, &shown);
+    let section = section_in(&crate::i18n::language(), &shown);
     egui::Window::new(tr("help-title")).id(id().with("window")).open(&mut open).default_width(420.0).collapsible(false).show(ctx, |ui| {
         egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
             let Some((heading, text)) = section else {
@@ -239,6 +282,33 @@ mod tests {
         assert_eq!(section(page, "missing"), None);
         assert_eq!(anchor("Out of focus"), "out-of-focus");
         assert_eq!(anchor("Match score!"), "match-score");
+        let translated = "# Página {#page}\n\n## Umbral de contraste {#contrast-threshold}\n\nTexto.\n\n## Sin ID\n\nOtro.\n";
+        assert_eq!(section(translated, "contrast-threshold"), Some(("Umbral de contraste", "Texto.")));
+        assert_eq!(section(translated, "sin-id"), Some(("Sin ID", "Otro.")));
+        assert_eq!(heading("Radio {#radius}"), ("Radio", "radius".to_owned()));
+        assert_eq!(heading("Radius"), ("Radius", "radius".to_owned()));
+    }
+
+    #[test]
+    fn a_section_shows_in_the_ui_s_language_or_in_english() {
+        let (english, _) = section_in("en-US", "radius").unwrap();
+        assert_eq!(section_in("ja-XX", "radius").unwrap().0, english, "no translation: English");
+        for t in TRANSLATED {
+            assert!(crate::i18n::LANGUAGES.iter().any(|l| l.tag == t.tag), "{} is one of the app's languages", t.tag);
+            assert_ne!(section_in(t.tag, "radius").unwrap().0, english, "the {} page's heading", t.tag);
+            assert_eq!(section_in(t.tag, "no-such-section"), None);
+            assert_eq!(page_path(t.tag), format!("book/i18n/{}/src/user/stack-tab.md", t.folder));
+            // A link to another page opens it beside this one, on GitHub: it must be there.
+            let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(page_path(t.tag));
+            let folder = folder.parent().unwrap();
+            for target in t.page.split("](").skip(1).filter_map(|piece| piece.split(')').next()) {
+                if !target.starts_with('#') && !target.contains("://") {
+                    let file = target.split('#').next().unwrap();
+                    assert!(folder.join(file).is_file(), "the {} page links to {target}, which isn't beside it", t.tag);
+                }
+            }
+        }
+        assert_eq!(page_path("en-US"), "book/src/user/stack-tab.md");
     }
 
     #[test]

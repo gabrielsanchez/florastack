@@ -1,0 +1,9 @@
+# The user guide in Spanish: the introduction and the user guide's chapters, with the same glossary as the app's strings
+# (apps/florastack/locales/es/florastack.ftl). The developer guide and the references stay in English. A draft that no
+# one who speaks Spanish has reviewed yet, so each page says so (`beta`). book/src/dev/translating.md says how this
+# folder is laid out and built.
+
+name = "Español"
+description = "La guía de usuario de FloraStack, apilado de enfoque libre y de código abierto en Rust puro."
+beta = "Traducción en beta: nadie que hable español la ha revisado todavía. Si algo no está claro, la [versión en inglés]({english}) es la de referencia."
+stale = "La [versión en inglés]({english}) de esta página ha cambiado desde que se tradujo, y esta traducción puede no estar al día."

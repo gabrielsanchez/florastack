@@ -4,7 +4,10 @@
 //! published book too; lychee maps them onto the checkout's files (`--remap`) and checks those, with no network
 //! request. Links to other sites are checked only with `--online`, so that a site that is down for a minute can't
 //! fail CI. `--update-reference` writes the engine-command reference again, from the registry, by running the test
-//! that checks it (`crates/engine/tests/reference.rs`).
+//! that checks it (`crates/engine/tests/reference.rs`). The user guide's translations (`book/i18n/`, [`translations`])
+//! are built beside the English book, into `target/book/<tag>/`, and checked with it.
+
+mod translations;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -19,8 +22,8 @@ pub const LYCHEE: &str = "0.24.2";
 pub const USAGE: &str = "\
 usage: cargo xtask book [--online] [--update-reference]
 
-Builds the user and developer guide (book/, an mdBook) into target/book/ and checks every link in it and in the
-repository's Markdown files with lychee: links between pages, to their headings, and to the repository's own files
+Builds the user and developer guide (book/, an mdBook) into target/book/, and its translations (book/i18n/<tag>/)
+into target/book/<tag>/, and checks every link in them and in the repository's Markdown files with lychee: links between pages, to their headings, and to the repository's own files
 (written as GitHub URLs, checked against this checkout's files). Links to other sites are checked with --online only.
 
   --online             check links to other sites too
@@ -115,6 +118,7 @@ pub fn run(meta: &Value, args: &[&str]) -> Result<(), String> {
     if !status.success() {
         return Err(format!("mdbook build failed: {status}"));
     }
+    let stale = build_translations(&root, &target, &out)?;
 
     eprintln!("book: checking the links{}", if options.online { ", other sites' too" } else { " (--online checks other sites' too)" });
     let status = Command::new("lychee")
@@ -125,7 +129,40 @@ pub fn run(meta: &Value, args: &[&str]) -> Result<(), String> {
     if !status.success() {
         return Err(format!("lychee found broken links ({status}); the list is above"));
     }
+    if !stale.is_empty() {
+        eprintln!("book: these translations are older than their English page, and say so on the page:");
+        for (tag, page) in &stale {
+            eprintln!(
+                "  book/i18n/{tag}/src/{}: translate what changed in book/src/{} since {} (`git log -p book/src/{}`), then put \
+                 `<!-- source: {} -->` on its first line",
+                page.page, page.page, page.was, page.page, page.now
+            );
+        }
+    }
     Ok(())
+}
+
+/// Builds each translation of the user guide into `out/<tag>/`, laid out in `target/book-i18n/<tag>/` first; the
+/// pages older than their English page, by language.
+fn build_translations(root: &Path, target: &Path, out: &Path) -> Result<Vec<(String, translations::Stale)>, String> {
+    let mut stale = Vec::new();
+    for language in translations::languages(root)? {
+        let laid_out = target.join("book-i18n").join(&language.tag);
+        let pages = translations::stage(root, &language, &laid_out)?;
+        eprintln!("book: building book/i18n/{} ({}) into {}", language.tag, language.name, out.join(&language.tag).display());
+        let status = Command::new("mdbook")
+            .arg("build")
+            .arg(&laid_out)
+            .arg("--dest-dir")
+            .arg(out.join(&language.tag))
+            .status()
+            .map_err(|e| format!("cannot run mdbook: {e}"))?;
+        if !status.success() {
+            return Err(format!("mdbook build of the {} book failed: {status}", language.tag));
+        }
+        stale.extend(pages.into_iter().map(|page| (language.tag.clone(), page)));
+    }
+    Ok(stale)
 }
 
 /// The repository's URL, from the workspace's packages (`workspace.package.repository`), without a trailing slash.
