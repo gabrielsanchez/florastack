@@ -1,0 +1,9 @@
+# The user guide in German: the introduction and the user guide's chapters, with the same glossary as the app's strings
+# (apps/florastack/locales/de/florastack.ftl). The developer guide and the references stay in English. A draft that no
+# one who speaks German has reviewed yet, so each page says so (`beta`). book/src/dev/translating.md says how this
+# folder is laid out and built.
+
+name = "Deutsch"
+description = "Das Benutzerhandbuch von FloraStack, freiem und quelloffenem Fokus-Stacking in reinem Rust."
+beta = "Übersetzung in Beta: Noch hat sie niemand mit Deutsch als Sprache durchgesehen. Ist etwas unklar, gilt die [englische Fassung]({english})."
+stale = "Die [englische Fassung]({english}) dieser Seite hat sich seit der Übersetzung geändert; diese Übersetzung ist womöglich nicht mehr aktuell."

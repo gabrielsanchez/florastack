@@ -19,6 +19,8 @@ default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/gabrielsanchez/florastack"
 edit-url-template = "https://github.com/gabrielsanchez/florastack/edit/main/book/{path}"
+# The language menu, for the translations in i18n/ (src/dev/translating.md).
+additional-js = ["languages.js"]
 
 [output.html.fold]
 enable = true

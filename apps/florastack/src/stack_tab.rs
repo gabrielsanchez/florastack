@@ -17,7 +17,12 @@ use crate::prefs::{Compare, Method};
 
 /// The docs page online, at a section: the help window's link to the whole guide.
 pub fn docs_url(anchor: &str) -> String {
-    format!("{}/blob/main/book/src/user/stack-tab.md#{anchor}", env!("CARGO_PKG_REPOSITORY"))
+    docs_url_in(&crate::i18n::language(), anchor)
+}
+
+/// [`docs_url`] in the language `tag`: its translation of the page, or the English one.
+pub fn docs_url_in(tag: &str, anchor: &str) -> String {
+    format!("{}/blob/main/{}#{anchor}", env!("CARGO_PKG_REPOSITORY"), crate::help::page_path(tag))
 }
 
 /// A "?" after a setting: its section of the docs, opened in the help window from the copy the app carries.
@@ -672,7 +677,8 @@ mod tests {
         let wavelet = made_with("wavelet", &json!({ "grit": 0.5, "noiseFloor": 0.4, "rangeLimit": 1.0, "window": 3 }));
         assert_eq!(wavelet, "Wavelet · grit 0.5 · noise floor 0.4 · range limit 1 · window 3");
         assert_eq!(made_with("slab", &json!({})), "slab", "an unknown method shows as its name");
-        assert!(docs_url("radius").ends_with("/blob/main/book/src/user/stack-tab.md#radius"));
+        assert!(docs_url_in("en-US", "radius").ends_with("/blob/main/book/src/user/stack-tab.md#radius"));
+        assert!(docs_url_in("es", "radius").ends_with("/blob/main/book/i18n/es/src/user/stack-tab.md#radius"));
     }
 
     #[test]
@@ -691,9 +697,19 @@ mod tests {
         }
         let anchors: Vec<&str> = anchors.into_iter().filter(|a| !a.is_empty() && a.chars().all(|c| c.is_ascii_lowercase() || c == '-')).collect();
         assert!(anchors.len() > 20, "{anchors:?}");
-        for a in anchors {
+        for a in &anchors {
             assert!(sections.iter().any(|s| s == a), "book/src/user/stack-tab.md has no section for #{a}: {sections:?}");
             assert!(crate::help::section(docs, a).is_some_and(|(_, text)| !text.is_empty()), "the help window finds #{a}");
+        }
+        // Every translation has every section, and its links to its sections lead somewhere.
+        for t in crate::help::TRANSLATED {
+            let ids: Vec<String> = t.page.lines().filter_map(|l| l.strip_prefix("## ")).map(|l| crate::help::heading(l).1).collect();
+            for a in &anchors {
+                assert!(crate::help::section(t.page, a).is_some_and(|(_, text)| !text.is_empty()), "the {} page has no section for #{a}", t.tag);
+            }
+            for target in t.page.split("](#").skip(1).filter_map(|piece| piece.split(')').next()) {
+                assert!(ids.iter().any(|s| s == target), "the {} page links to #{target}, which has no section", t.tag);
+            }
         }
         // The page's own links to its sections lead somewhere too.
         for target in docs.split("](#").skip(1).filter_map(|piece| piece.split(')').next()) {

@@ -3,7 +3,8 @@
 The user and developer guide is an [mdBook](https://rust-lang.github.io/mdBook/) in `book/`: `book/book.toml`
 configures it, `book/src/SUMMARY.md` is its table of contents, and each chapter is a Markdown file under
 `book/src/user/`, `book/src/reference/` or `book/src/dev/`. The pages read the same on GitHub, so keep them plain
-Markdown, without mdBook-only syntax.
+Markdown, without mdBook-only syntax. The introduction and the user guide are translated too, in `book/i18n/<tag>/`,
+whose pages give their headings the English IDs in mdBook's `{#id}` ([Translating the guide](translating.md#translating-the-guide)).
 
 ## Building and checking it
 
@@ -20,6 +21,13 @@ as GitHub URLs (`https://github.com/<owner>/florastack/blob/main/...`), so that 
 and checked against the files of your checkout, without a network request. Links to other sites are checked only with
 `--online`, since a site that is down for a minute shouldn't fail CI. CI runs it in the `docs` job, and
 `cargo xtask ci` with the other steps.
+
+It builds each translation of the user guide into `target/book/<tag>/` too, and checks its links with the rest. A
+translated page records the English page it was translated from, so changing a page of the introduction or the user
+guide leaves its translations out of date: the build lists them, and they say so on the page until a translator brings
+them up to date. Changing a heading's text changes its ID: the translations keep the old one until then, and lychee
+fails on a link to the new one from a translated page, so keep a heading's text when you can, or update the
+translations' IDs with it.
 
 It needs mdBook 0.5.4 and lychee 0.24.2, the versions CI uses:
 
