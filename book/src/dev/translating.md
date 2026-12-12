@@ -27,4 +27,20 @@ remembers it. Until one is chosen, the app follows the system: the first of the 
 the app has, by its tag or else by its language alone (Spanish for `es-MX`), and English when it has none of them.
 Tests and the offscreen app (`--headless`) don't read the system's languages, and are in English on every machine.
 
+## Characters the bundled fonts lack
+
+egui's bundled fonts have Latin, Greek and Cyrillic letters. The app draws every other character, in translations and in
+file names alike, with the system's fonts (`apps/florastack/src/fonts.rs`): egui asks for one the first time it meets
+such a character. Chinese, Japanese and Korean draw the same Han character differently, so the app asks for the UI's
+language when it is one of them, and else for the first of them among the languages the user prefers in the system. A
+character that no installed font has shows as a box.
+
+In the browser, eframe draws these characters with the browser's fonts, and the browser's own languages decide the
+forms: a Chrome that prefers English and Chinese shows Chinese ones even with the app in Japanese, since the canvas
+that eframe draws them on isn't part of the page and doesn't take its `lang`.
+
+The app's tests draw with the bundled fonts alone, and fail on a character those lack. One that is about the system's
+fonts calls `FloraStackApp::use_system_fonts`, and `skip!(Font, ...)` where none is installed. The offscreen app uses the
+system's fonts, as the window does.
+
 Languages written right to left get Unicode isolation marks around the values filled into messages.

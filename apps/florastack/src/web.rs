@@ -104,6 +104,13 @@ fn status(text: &str) {
     }
 }
 
+/// Says on the page that it is in the language `tag`.
+pub(crate) fn set_page_language(tag: &str) {
+    if let Some(page) = document().and_then(|d| d.document_element()) {
+        let _ = page.set_attribute("lang", tag);
+    }
+}
+
 /// Starts the app on the canvas `canvas_id` (see the module documentation). The page shows what failed in its status
 /// line: a browser without threads (a page served without cross-origin isolation), or one whose workers can't start.
 #[wasm_bindgen]

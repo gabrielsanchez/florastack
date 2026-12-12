@@ -76,6 +76,8 @@ pub enum Need {
     /// The SAM 3 model's files, which the folder `FLORASTACK_SAM3_MODEL` names: Meta's weights, which FloraStack doesn't
     /// ship.
     Model,
+    /// An installed font with the characters of a script, such as Japanese, which a Linux system may have none of.
+    Font,
 }
 
 impl Need {
@@ -85,6 +87,7 @@ impl Need {
             Need::Gpu => "gpu",
             Need::Corpus => "corpus",
             Need::Model => "model",
+            Need::Font => "font",
         }
     }
 }

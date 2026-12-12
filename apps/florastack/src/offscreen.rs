@@ -163,6 +163,7 @@ pub fn run(options: Options, port: u16, token: String, access: florastack_engine
     let ctx = egui::Context::default();
     let gpu = GpuViewer::install(&renderer.state).ok_or("could not install the GPU viewer")?;
     let mut app = FloraStackApp::with_context(&ctx, options, Prefs::default(), Some(gpu));
+    app.use_system_fonts(&ctx);
     app.parallax.gpu = crate::relief_viewer::Renderer::install(&renderer.state);
     let address = app.enable_control(&ctx, port, token, access).map_err(|e| e.to_string())?;
     eprintln!("control: {address}");

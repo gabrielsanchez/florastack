@@ -246,6 +246,9 @@ pub struct FloraStackApp {
     pub display: crate::display_profile::Follower,
     #[cfg(not(target_arch = "wasm32"))]
     render_state: Option<egui_wgpu::RenderState>,
+    /// The system's fonts, for the characters egui's lack, once [`FloraStackApp::use_system_fonts`] installed them.
+    #[cfg(not(target_arch = "wasm32"))]
+    fonts: Option<crate::fonts::SystemFonts>,
 }
 
 impl FloraStackApp {
@@ -262,6 +265,7 @@ impl FloraStackApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             app.render_state = cc.wgpu_render_state.clone().filter(|_| gpu.is_some());
+            app.use_system_fonts(&ctx);
         }
         app
     }
@@ -296,6 +300,26 @@ impl FloraStackApp {
             self.shell.notify(decided.describe(), true);
         }
         tracing::info!("{}", decided.describe());
+        ctx.request_repaint();
+    }
+
+    /// Draws the characters egui's fonts lack with the system's (`fonts.rs`). The window and the offscreen app do;
+    /// tests draw with egui's alone, the same on every machine, unless they are about this.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn use_system_fonts(&mut self, ctx: &egui::Context) {
+        self.fonts = Some(crate::fonts::SystemFonts::install(ctx, crate::i18n::han_language()));
+    }
+
+    /// Shows the UI in the language the preferences remember, or the system's, from the next frame on: its strings, the
+    /// fonts for it, and in a browser the page's `lang`, which screen readers and offers to translate go by.
+    pub(crate) fn use_language(&mut self, ctx: &egui::Context) {
+        crate::i18n::choose(self.prefs.language.as_deref());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(fonts) = &mut self.fonts {
+            fonts.follow(ctx, crate::i18n::han_language());
+        }
+        #[cfg(target_arch = "wasm32")]
+        crate::web::set_page_language(&crate::i18n::language());
         ctx.request_repaint();
     }
 
@@ -365,7 +389,10 @@ impl FloraStackApp {
             display: crate::display_profile::Follower::default(),
             #[cfg(not(target_arch = "wasm32"))]
             render_state: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            fonts: None,
         };
+        app.use_language(ctx);
         app.set_autosave();
         app.apply_saved();
         app.startup();
@@ -378,7 +405,6 @@ impl FloraStackApp {
     /// Hands the machine's settings the preferences remember to the engine: the device, the memory budget, the cache
     /// folder and the retouch sources' disk limit, each only when one is set.
     fn apply_saved(&mut self) {
-        crate::i18n::choose(self.prefs.language.as_deref());
         let mut compute = serde_json::Map::new();
         if let Some(device) = self.prefs.device {
             compute.insert("device".to_owned(), json!(device));
@@ -1269,6 +1295,10 @@ impl FloraStackApp {
 
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(fonts) = &self.fonts {
+            fonts.prefer(&ctx);
+        }
         self.input(&ctx);
         crate::panels::show(self, ui);
         let registry = self.shell.engine().registry();
