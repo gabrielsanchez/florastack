@@ -1,0 +1,10 @@
+# The user guide in Japanese: the introduction and the user guide's chapters, with the same glossary as the app's
+# strings (apps/florastack/locales/ja/florastack.ftl). Paragraphs are not wrapped, since a line break inside Japanese
+# text shows as a space. The developer guide and the references stay in English. A draft that no one who speaks
+# Japanese has reviewed yet, so each page says so (`beta`). book/src/dev/translating.md says how this folder is laid
+# out and built.
+
+name = "日本語"
+description = "FloraStack ユーザーガイド。Rust だけで書かれた、無料でオープンソースの深度合成ソフトウェアです。"
+beta = "ベータ版の翻訳です。日本語を話す人によるレビューはまだ受けていません。わかりにくい箇所は[英語版]({english})を正としてください。"
+stale = "このページの[英語版]({english})は翻訳後に更新されています。この翻訳は最新でない可能性があります。"

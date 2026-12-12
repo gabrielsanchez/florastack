@@ -37,8 +37,8 @@ To correct a translation, edit its `florastack.ftl` and run the same test.
 
 ## Translating the guide
 
-The guide's introduction and user guide (`book/src/README.md` and `book/src/user/`) are translated too, so far into
-Spanish (`book/i18n/es/`); the developer guide and the references stay in English. A language's folder holds:
+The guide's introduction and user guide (`book/src/README.md` and `book/src/user/`) are translated too, into Spanish,
+Portuguese (Brazil), French, German and Japanese (`book/i18n/<tag>/`); the developer guide and the references stay in English. A language's folder holds:
 
 - `language.toml`: the language's name in itself, for the language menu, the book's description, and the two notes a
   page shows under its title: `beta` while no one who speaks the language has reviewed the translation (leave it out
@@ -69,6 +69,9 @@ A translated page follows its English page closely, which `cargo xtask book` and
 - Buttons, menus and settings are named as the app shows them in that language, from its `florastack.ftl`, and the
   same glossary applies. Names the engine gives (`Pyramid`, "Layer 1") and the engine's messages stay in English, as
   the app shows them.
+- French puts a no-break space (U+00A0) before `:`, `;`, `?` and `!` and inside « », as the app's strings do.
+  Japanese paragraphs aren't wrapped, since a line break shows as a space, and a bold label has a space on each
+  side where punctuation touches it, or Markdown leaves its asterisks.
 
 To add a language, copy `book/i18n/es/` to `book/i18n/<tag>/`, with the app's tag for the language, translate its
 `language.toml` and pages, add the language to `book/languages.js`, and add its Stack tab page to `TRANSLATED`.

@@ -1,4 +1,4 @@
-<!-- source: c75b83c3321c -->
+<!-- source: 151387197627 -->
 # Exportar, preajustes y preferencias {#exporting-presets-and-preferences}
 
 ## La pestaña Exportar {#the-export-tab}
@@ -104,7 +104,7 @@ mismas claves, y `develop.get`, `align.get`, `stack.get` y `export.get` las mues
   navegador) cuando FloraStack lo tiene, y si no, usa el inglés. Además del inglés hay español, portugués de Brasil,
   francés, alemán y japonés, cada uno marcado como «beta» porque nadie que hable el idioma ha revisado aún la
   traducción. La introducción y la guía de usuario de esta guía, y las ventanas de ayuda que abre «?», están también en
-  español (el menú de idioma de la parte superior de cada página de la guía cambia de idioma); el resto de la guía, la
+  todos ellos (el menú de idioma de la parte superior de cada página de la guía cambia de idioma); el resto de la guía, la
   herramienta de línea de comandos y los detalles de los errores están en inglés sea cual sea el idioma.
   [Translating the app](../dev/translating.md) (en inglés) explica cómo corregir una traducción o añadir una.
 - **Perfil de la pantalla**: cómo se ajustan los colores del visor a tu monitor. **Automático** usa el perfil que tu

@@ -6,6 +6,10 @@
     const languages = [
         ["en", "English"],
         ["es", "Español"],
+        ["pt-BR", "Português (Brasil)"],
+        ["fr", "Français"],
+        ["de", "Deutsch"],
+        ["ja", "日本語"],
     ];
     const bar = document.querySelector("#mdbook-menu-bar .right-buttons");
     // The 404 page's path_to_root is the site's address, not a relative path.

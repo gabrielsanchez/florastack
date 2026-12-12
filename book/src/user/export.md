@@ -96,8 +96,8 @@ keys, and `develop.get`, `align.get`, `stack.get` and `export.get` show them all
   changes at once. **System default** follows your system's language (in the browser, the browser's) when FloraStack
   has it, and is in English otherwise. Besides English there are Spanish, Brazilian Portuguese, French, German and Japanese,
   each marked "beta" because no one who speaks it has reviewed the translation yet. This guide's introduction and user
-  guide, and the help windows that "?" opens, are in Spanish too (the language menu at the top of each page of the
-  guide switches); the rest of the guide, the command-line tool and the details of errors are in English whatever the
+  guide, and the help windows that "?" opens, are in all of them too (the language menu at the top of each page of
+  the guide switches); the rest of the guide, the command-line tool and the details of errors are in English whatever the
   language. [Translating the app](../dev/translating.md) says how to correct a translation or add one.
 - **Display profile**: how the viewer's colors are made for your monitor. **Automatic** uses the profile your system
   has for the display the window is on (Windows' display settings, macOS's ColorSync, or a color manager such as

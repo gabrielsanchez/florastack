@@ -15,7 +15,13 @@ pub const STACK_TAB: &str = include_str!("../../../book/src/user/stack-tab.md");
 
 /// The page in the languages the user guide is translated into, by the app's tag for the language
 /// ([`crate::i18n::LANGUAGES`]) and the book's folder for it (`book/i18n/<folder>/`).
-pub const TRANSLATED: &[Translation] = &[Translation { tag: "es", folder: "es", page: include_str!("../../../book/i18n/es/src/user/stack-tab.md") }];
+pub const TRANSLATED: &[Translation] = &[
+    Translation { tag: "es", folder: "es", page: include_str!("../../../book/i18n/es/src/user/stack-tab.md") },
+    Translation { tag: "pt-BR", folder: "pt-BR", page: include_str!("../../../book/i18n/pt-BR/src/user/stack-tab.md") },
+    Translation { tag: "fr", folder: "fr", page: include_str!("../../../book/i18n/fr/src/user/stack-tab.md") },
+    Translation { tag: "de", folder: "de", page: include_str!("../../../book/i18n/de/src/user/stack-tab.md") },
+    Translation { tag: "ja", folder: "ja", page: include_str!("../../../book/i18n/ja/src/user/stack-tab.md") },
+];
 
 /// The Stack tab's page in another language.
 pub struct Translation {
@@ -291,11 +297,12 @@ mod tests {
 
     #[test]
     fn a_section_shows_in_the_ui_s_language_or_in_english() {
-        let (english, _) = section_in("en-US", "radius").unwrap();
-        assert_eq!(section_in("ja-XX", "radius").unwrap().0, english, "no translation: English");
+        let english = section_in("en-US", "radius").unwrap();
+        assert_eq!(section_in("xx-XX", "radius").unwrap(), english, "no translation: English");
         for t in TRANSLATED {
             assert!(crate::i18n::LANGUAGES.iter().any(|l| l.tag == t.tag), "{} is one of the app's languages", t.tag);
-            assert_ne!(section_in(t.tag, "radius").unwrap().0, english, "the {} page's heading", t.tag);
+            // The heading may be the same word ("Radius" in German), the text isn't.
+            assert_ne!(section_in(t.tag, "radius").unwrap(), english, "the {} page's section", t.tag);
             assert_eq!(section_in(t.tag, "no-such-section"), None);
             assert_eq!(page_path(t.tag), format!("book/i18n/{}/src/user/stack-tab.md", t.folder));
             // A link to another page opens it beside this one, on GitHub: it must be there.

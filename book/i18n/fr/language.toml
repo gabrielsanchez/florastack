@@ -1,0 +1,9 @@
+# The user guide in French: the introduction and the user guide's chapters, with the same glossary as the app's strings
+# (apps/florastack/locales/fr/florastack.ftl), and a no-break space (U+00A0) before : ; ? ! and inside « ». The
+# developer guide and the references stay in English. A draft that no one who speaks French has reviewed yet, so each
+# page says so (`beta`). book/src/dev/translating.md says how this folder is laid out and built.
+
+name = "Français"
+description = "Le guide de l’utilisateur de FloraStack, l’empilement de mise au point libre et open source en Rust pur."
+beta = "Traduction en bêta : personne parlant français ne l’a encore relue. Si un passage n’est pas clair, la [version anglaise]({english}) fait foi."
+stale = "La [version anglaise]({english}) de cette page a changé depuis sa traduction, et cette traduction n’est peut-être plus à jour."
