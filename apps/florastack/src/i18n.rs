@@ -45,11 +45,12 @@ pub struct Language {
 }
 
 /// The languages the app has strings for. English comes first: it is the default, and what the others fall back on.
-pub const LANGUAGES: [Language; 4] = [
+pub const LANGUAGES: [Language; 5] = [
     Language { tag: "en-US", name: "English", beta: false, strings: EN_US },
     Language { tag: "es", name: "Español", beta: true, strings: include_str!("../locales/es/florastack.ftl") },
     Language { tag: "pt-BR", name: "Português (Brasil)", beta: true, strings: include_str!("../locales/pt-BR/florastack.ftl") },
     Language { tag: "fr", name: "Français", beta: true, strings: include_str!("../locales/fr/florastack.ftl") },
+    Language { tag: "de", name: "Deutsch", beta: true, strings: include_str!("../locales/de/florastack.ftl") },
 ];
 
 type Bundle = FluentBundle<FluentResource>;
@@ -148,6 +149,13 @@ pub fn choose(chosen: Option<&str>) {
     });
     let language = language.unwrap_or_else(system_language);
     use_strings(language.tag, language.strings);
+}
+
+/// A name, such as a setting's, inside a sentence: lower-cased, but in a language that writes its nouns with a capital
+/// (German).
+pub fn in_sentence(name: &str) -> String {
+    let capitalized = language().parse::<LanguageIdentifier>().is_ok_and(|id| id.language.as_str() == "de");
+    if capitalized { name.to_owned() } else { name.to_lowercase() }
 }
 
 /// The language the UI is shown in.
@@ -588,13 +596,14 @@ mod tests {
 
     #[test]
     fn a_language_takes_effect_at_once_and_falls_back_on_english() {
-        // A translation of one message and one command's title, which no other test reads: tests run side by side.
+        // A translation of one message and one command's title, which no other test reads: tests run side by side. Under
+        // a tag whose language doesn't capitalize nouns, which another test's output description would show.
         use_strings(
-            "de-DE",
+            "nl-NL",
             "test-only-greeting = Hallo { $name }\ncommand-test-only-title = Nur ein Test\nstage-only-testing = Nur Test\n\
              built-in-test-only-name = Prüfung\nerror-test-only = „{ $command }“ geht nicht.\n",
         );
-        assert_eq!(language(), "de-DE");
+        assert_eq!(language(), "nl-NL");
         assert_eq!(tr_args("test-only-greeting", &[("name", FluentValue::from("Welt"))]), "Hallo Welt");
         assert_eq!(command_title("test.only", "Only a test"), "Nur ein Test");
         assert_eq!(command_summary("test.only", "Tests."), "Tests.", "English where it has none");
@@ -611,10 +620,10 @@ mod tests {
         choose(Some("xx-XX"));
         assert_eq!(language(), "en-US", "a language the app doesn't have leaves the system's, which tests don't read");
         assert_eq!(tr("test-only-greeting"), "test-only-greeting");
-        use_strings("de-DE", "test-only-greeting = Hallo { $name }\n");
+        use_strings("nl-NL", "test-only-greeting = Hallo { $name }\n");
         choose(None);
         assert_eq!(language(), "en-US", "no choice goes back to the system's");
-        use_strings("de-DE", "test-only-greeting = Hallo { $name }\n");
+        use_strings("nl-NL", "test-only-greeting = Hallo { $name }\n");
         choose(Some("en-US"));
         assert_eq!(language(), "en-US");
         assert!(is_right_to_left("ar-EG") && !is_right_to_left("de"));
