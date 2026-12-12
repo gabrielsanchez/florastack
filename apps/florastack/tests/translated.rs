@@ -81,6 +81,14 @@ fn the_engine_s_texts_show_in_the_ui_s_language() {
     let spanish = harness.state().shell.notices.last().map(|n| n.text.clone()).unwrap_or_default();
     assert!(spanish.starts_with("“Usar como toma maestra” necesita algo que no existe. there is no "), "{spanish}");
 
+    // An output's description keeps a German noun's capital, which other languages lower-case.
+    florastack_app::i18n::choose(Some("de"));
+    let pyramid = florastack_app::stack_tab::made_with("pyramid", &json!({ "grit": 0.25 }));
+    assert_eq!(pyramid, "Pyramide · Kornglättung 0.25");
+    florastack_app::i18n::choose(Some("fr"));
+    let pyramid = florastack_app::stack_tab::made_with("pyramid", &json!({ "grit": 0.25 }));
+    assert_eq!(pyramid, "Pyramide · réduction du grain 0.25");
+
     // In English again, the message alone.
     florastack_app::i18n::choose(None);
     assert!(harness.state_mut().shell.run("align.setMaster", json!({ "frame": 999 })).is_none());

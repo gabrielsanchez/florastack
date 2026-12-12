@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{app, drop_files, frames, until};
+use common::{app, drop_files, frames, japanese_fonts, until};
 use egui_kittest::kittest::Queryable;
 use florastack_app::i18n::{LANGUAGES, choose, tr};
 use florastack_app::prefs::Tab;
@@ -41,8 +41,13 @@ fn no_language_widens_the_settings_panel() {
     harness.get_by_label("Advanced").click();
     harness.run_steps(20);
 
+    // Japanese draws with the system's fonts, as in the app's window, where a font has it.
+    let japanese = japanese_fonts(&mut harness);
     let mut wide = Vec::new();
     for language in LANGUAGES {
+        if language.tag == "ja" && !japanese {
+            continue;
+        }
         choose(Some(language.tag));
         for tab in Tab::ALL {
             harness.state_mut().prefs.tab = tab;

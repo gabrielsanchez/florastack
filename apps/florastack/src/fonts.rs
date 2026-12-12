@@ -127,10 +127,28 @@ mod tests {
         last.unwrap()
     }
 
-    /// The fonts of `family` that have `c`, the one it is drawn with first.
+    /// The font families of `family`'s fonts that have `c`, the one it is drawn with first.
+    ///
+    /// Families, not fonts: the provider names a font `system:<family>:<member>:<face>`, and the member is its place in
+    /// a list of the family's files that fontique makes in a different order for every provider. On macOS, where every
+    /// weight of Hiragino Sans is a file of its own, the same font has another name in another context.
     fn fonts_with(fonts: &mut FontsView<'_>, family: &FontFamily, c: char) -> Vec<String> {
         fonts.has_glyph(&FontId::new(14.0, family.clone()), c);
-        fonts.characters(family).get(&c).cloned().unwrap_or_default()
+        let names = fonts.characters(family).get(&c).cloned().unwrap_or_default();
+        names.iter().map(|name| font_family(name).to_owned()).collect()
+    }
+
+    /// The font family in a font's name, `system:<family>` of `system:<family>:<member>:<face>`, or the name itself.
+    fn font_family(name: &str) -> &str {
+        name.rsplitn(3, ':').nth(2).unwrap_or(name)
+    }
+
+    #[test]
+    fn the_same_font_in_another_context_is_the_same_family() {
+        assert_eq!(font_family("system:Hiragino Sans:9:0"), font_family("system:Hiragino Sans:0:0"));
+        assert_eq!(font_family("system:Hiragino Sans:9:0"), "system:Hiragino Sans");
+        assert_eq!(font_family("system:A:B:1:0"), "system:A:B", "a colon in the family's name");
+        assert_eq!(font_family("NotoEmoji-Regular"), "NotoEmoji-Regular", "egui's own fonts");
     }
 
     /// Whether this machine has a font with `c`; records the skip when it doesn't.

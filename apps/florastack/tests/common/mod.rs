@@ -78,6 +78,21 @@ pub fn app(name: &str) -> (PathBuf, Harness<'static, FloraStackApp>) {
     (dir, harness)
 }
 
+/// Draws the characters egui's fonts lack with the system's, as the app's window does, for a test that shows Japanese,
+/// such as the language list's 日本語. `false`, with the skip recorded, where no font installed here has Japanese.
+pub fn japanese_fonts(harness: &mut Harness<'_, FloraStackApp>) -> bool {
+    use egui::epaint::text::{FallbackRequest, FontProvider as _};
+    let request = FallbackRequest { cluster: "あ", family: &egui::FontFamily::Proportional };
+    if egui_system_font_provider::SystemFontProvider::new().font_for(&request).is_none() {
+        florastack_testkit::skip!(Font, "no font installed here has Japanese characters");
+        return false;
+    }
+    let ctx = harness.ctx.clone();
+    harness.state_mut().use_system_fonts(&ctx);
+    harness.step();
+    true
+}
+
 /// Drops `files` on the window.
 pub fn drop_files(harness: &mut Harness<'_, FloraStackApp>, files: &[PathBuf]) {
     for file in files {

@@ -5,9 +5,8 @@
 
 mod common;
 
-use common::{app, drop_files, frames, settle};
-use egui::epaint::text::{FallbackRequest, FontProvider as _};
-use egui::{FontFamily, Key, Modifiers};
+use common::{app, drop_files, frames, japanese_fonts, settle};
+use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use florastack_app::app::{Dialog, FloraStackApp, Options};
 use florastack_app::prefs::Prefs;
@@ -23,6 +22,10 @@ fn language_menu(harness: &mut egui_kittest::Harness<'_, FloraStackApp>) {
 #[test]
 fn the_language_is_chosen_from_the_menu_or_left_to_the_system() {
     let (dir, mut harness) = app("language");
+    // The list of languages names each in itself: 日本語 too.
+    if !japanese_fonts(&mut harness) {
+        return;
+    }
     assert_eq!(harness.state().prefs.language, None, "the system's, until another is chosen");
     language_menu(&mut harness);
     harness.get_by_label("English").click();
@@ -59,15 +62,10 @@ fn the_language_is_chosen_from_the_menu_or_left_to_the_system() {
 
 #[test]
 fn japanese_file_names_draw_with_the_system_s_fonts() {
-    let request = FallbackRequest { cluster: "あ", family: &FontFamily::Proportional };
-    if egui_system_font_provider::SystemFontProvider::new().font_for(&request).is_none() {
-        florastack_testkit::skip!(Font, "no font installed here has Japanese characters");
+    let (dir, mut harness) = app("japanese-names");
+    if !japanese_fonts(&mut harness) {
         return;
     }
-    let (dir, mut harness) = app("japanese-names");
-    let ctx = harness.ctx.clone();
-    harness.state_mut().use_system_fonts(&ctx);
-    harness.step();
     let names = ["「花」マクロー１.png", "花の蕊・２枚目.png", "深度合成、３.png", "直射日光（４）.png"];
     let files: Vec<_> = frames(&dir.join("frames"))
         .into_iter()

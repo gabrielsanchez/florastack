@@ -524,7 +524,7 @@ pub fn made_with(method: &str, parameters: &Value) -> String {
     let mut parts = vec![tr(label)];
     for (key, name) in keys {
         if let Some(v) = parameters[*key].as_f64() {
-            parts.push(format!("{} {}", tr(name).to_lowercase(), short(v)));
+            parts.push(format!("{} {}", crate::i18n::in_sentence(&tr(name)), short(v)));
         }
     }
     if method == "depth-map" {
