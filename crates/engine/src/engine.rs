@@ -314,6 +314,12 @@ impl Engine {
         self.session.is_dirty()
     }
 
+    /// The commands whose steps an undo would undo and a redo would redo now, for clients that name commands
+    /// themselves, in another language. The labels are the commands' titles.
+    pub fn history_commands(&self) -> (Option<&'static str>, Option<&'static str>) {
+        self.session.history_commands()
+    }
+
     /// What an undo would undo now.
     pub fn undo_label(&self) -> Option<&str> {
         self.session.undo_label()

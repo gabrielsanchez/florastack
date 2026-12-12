@@ -228,6 +228,10 @@ impl Session {
         self.open.as_ref().and_then(|o| o.history.redo_label())
     }
 
+    pub(crate) fn history_commands(&self) -> (Option<&'static str>, Option<&'static str>) {
+        self.open.as_ref().map(|o| o.history.commands()).unwrap_or_default()
+    }
+
     /// The undo steps, newest first, and the redo steps, next first: their labels and the commands that made them.
     pub fn history_steps(&self) -> (StepList, StepList) {
         self.open.as_ref().map(|o| o.history.steps()).unwrap_or_default()

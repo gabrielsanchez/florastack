@@ -11,6 +11,8 @@ use std::time::Duration;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::Stage;
+
 /// A job's progress.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -40,7 +42,7 @@ const ETA_MIN_TIME: Duration = Duration::from_secs(1);
 /// Turns a job's reports into its [`Progress`]. See the module documentation.
 #[derive(Clone, Debug)]
 pub(crate) struct Tracker {
-    stages: Vec<(&'static str, f32)>,
+    stages: Vec<(Stage, f32)>,
     stage: usize,
     done: u64,
     total: u64,
@@ -62,8 +64,8 @@ fn round_millis(secs: f64) -> Option<u64> {
 
 impl Tracker {
     /// A tracker for a job with these stages (weights that aren't positive and finite count as 1), started at `start`.
-    pub(crate) fn new(stages: &[(&'static str, f32)], start: Duration) -> Tracker {
-        let stages = stages.iter().map(|&(name, w)| (name, if w.is_finite() && w > 0.0 { w } else { 1.0 })).collect();
+    pub(crate) fn new(stages: &[(Stage, f32)], start: Duration) -> Tracker {
+        let stages = stages.iter().map(|&(stage, w)| (stage, if w.is_finite() && w > 0.0 { w } else { 1.0 })).collect();
         Tracker { stages, stage: 0, done: 0, total: 0, fraction: 0.0, start, first: None, last: None }
     }
 
@@ -108,7 +110,7 @@ impl Tracker {
         };
         Progress {
             fraction: self.fraction,
-            stage: self.stages.get(self.stage).map(|&(name, _)| name.to_owned()),
+            stage: self.stages.get(self.stage).map(|&(stage, _)| stage.title().to_owned()),
             stage_index: self.stage,
             stages: self.stages.len(),
             done: self.done,
@@ -129,12 +131,12 @@ mod tests {
 
     #[test]
     fn stages_weigh_the_fraction_and_it_never_goes_back() {
-        let mut t = Tracker::new(&[("Reading", 1.0), ("Aligning", 3.0)], Duration::ZERO);
+        let mut t = Tracker::new(&[(Stage::ReadingFrames, 1.0), (Stage::AligningFrames, 3.0)], Duration::ZERO);
         t.update(0, 5, 10, s(1.0));
         assert!((t.progress(s(1.0)).fraction - 0.125).abs() < 1e-6);
         t.update(1, 0, 10, s(2.0));
         assert!((t.progress(s(2.0)).fraction - 0.25).abs() < 1e-6);
-        assert_eq!(t.progress(s(2.0)).stage.as_deref(), Some("Aligning"));
+        assert_eq!(t.progress(s(2.0)).stage.as_deref(), Some("Aligning frames"));
         t.update(1, 5, 10, s(3.0));
         assert!((t.progress(s(3.0)).fraction - 0.625).abs() < 1e-6);
         t.update(0, 0, 10, s(4.0));
@@ -142,14 +144,14 @@ mod tests {
         t.update(7, 20, 10, s(4.0));
         assert_eq!(t.progress(s(4.0)).stage_index, 1, "the stage index is clamped");
         assert_eq!(t.progress(s(4.0)).done, 10, "so is the count");
-        let mut nan = Tracker::new(&[("A", f32::NAN), ("B", -1.0)], Duration::ZERO);
+        let mut nan = Tracker::new(&[(Stage::Reading, f32::NAN), (Stage::Writing, -1.0)], Duration::ZERO);
         nan.update(0, 1, 2, s(1.0));
         assert!((nan.progress(s(1.0)).fraction - 0.25).abs() < 1e-6, "bad weights count as 1");
     }
 
     #[test]
     fn the_eta_follows_a_steady_rate() {
-        let mut t = Tracker::new(&[("Work", 1.0)], s(0.0));
+        let mut t = Tracker::new(&[(Stage::Rendering, 1.0)], s(0.0));
         // Setup takes 5 s, then 1 % a second.
         t.update(0, 0, 100, s(5.0));
         assert_eq!(t.progress(s(5.0)).eta_ms, None, "no rate yet");

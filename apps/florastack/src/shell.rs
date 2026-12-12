@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use florastack_engine::{
-    CommandError, DispatchOptions, Dispatched, Engine, EngineConfig, Event, JobId, JobInfo, JobState, ProjectEvent, Value, json,
+    CommandError, DispatchOptions, Dispatched, Engine, EngineConfig, ErrorInfo, Event, JobId, JobInfo, JobState, ProjectEvent, Value, json,
 };
 
 /// A frame, as the frame list shows it.
@@ -201,7 +201,24 @@ impl Shell {
 
     fn failed(&mut self, command: &str, e: &CommandError) {
         tracing::info!("{command} failed: {e}");
-        self.notify(e.info().message, true);
+        self.notify(self.explain(command, &e.info()), true);
+    }
+
+    /// What went wrong when `command` ran, for the user (`i18n::error_text`).
+    pub fn explain(&self, command: &str, error: &ErrorInfo) -> String {
+        crate::i18n::error_text(&error.code, &self.title(command), &error.message)
+    }
+
+    /// The title of `command` in the UI's language; its name, when there is no such command.
+    pub fn title(&self, command: &str) -> String {
+        crate::i18n::command_title(command, self.engine.registry().get(command).map_or(command, |c| c.title))
+    }
+
+    /// What an undo and a redo would change now, in the UI's language: the titles of the commands that made the steps.
+    pub fn undo_titles(&self) -> (Option<String>, Option<String>) {
+        let (undo, redo) = self.engine.history_commands();
+        let title = |command: &str| Some(self.title(command)).filter(|t| !t.is_empty());
+        (undo.and_then(title), redo.and_then(title))
     }
 
     /// Folds what changed in the retouch session into [`Shell::retouch`].
@@ -389,7 +406,7 @@ impl Shell {
         if job.state.is_finished() {
             match job.state {
                 JobState::Failed => {
-                    let message = job.error.as_ref().map_or_else(|| job.title.clone(), |e| e.message.clone());
+                    let message = job.error.as_ref().map_or_else(|| self.title(&job.command), |e| self.explain(&job.command, e));
                     self.notify(message, true);
                 }
                 JobState::Done if job.command == "stack.preview" => {

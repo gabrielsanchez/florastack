@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CommandError, Invalid};
 use crate::frames::FrameReader;
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::project::{
     FrameMotion, PREVIEW_SIDE, ProjectDataError, align_settings, aligned_preview_key, defect_mask_ref, develop_settings, frame_report, motion_map,
     preview_key, read_defect_mask, stored_alignment, write_aligned_preview, write_frame_preview, write_jpeg_preview,
@@ -187,7 +187,7 @@ fn crop(session: &Session, p: CropParams) -> Result<JobPlan<Crops>, CommandError
             Ok(crops)
         }))
     });
-    Ok(job.stages(&[("Cropping frames", 1.0)]))
+    Ok(job.stages(&[(Stage::CroppingFrames, 1.0)]))
 }
 
 /// What a frame's previews should be made from now.
@@ -438,5 +438,5 @@ fn update(session: &Session, _: NoParams) -> Result<JobPlan<Updated>, CommandErr
             Ok(Updated { previews, aligned_previews, unreadable })
         }))
     });
-    Ok(plan.stages(&[("Making previews", 1.0)]))
+    Ok(plan.stages(&[(Stage::MakingPreviews, 1.0)]))
 }

@@ -98,7 +98,9 @@ A new command comes with:
 
 `crates/engine/tests/registry.rs` checks every command's texts, schemas (draft 2020-12, inlined, every parameter
 described, unknown parameters refused) and that its examples fit them. And the book's reference page must be written
-again: `cargo xtask book --update-reference` (see [Writing the documentation](docs.md)).
+again: `cargo xtask book --update-reference` (see [Writing the documentation](docs.md)). That also writes the list of
+the engine's texts that [translators](translating.md#what-the-engine-says) work from, which has the command's title and
+summary, and the job's stages (`Stage`, in `crates/engine/src/jobs/stage.rs`).
 
 ## Using a command from the apps
 

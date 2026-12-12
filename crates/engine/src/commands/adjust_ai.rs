@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::registry::{CommandSpec, Meta, NoParams, Params};
 use crate::session::Session;
 
@@ -193,7 +193,7 @@ fn set_model(session: &Session, p: FolderParams) -> Result<JobPlan<ModelSet>, Co
             Ok(set)
         }))
     });
-    Ok(job.stages(&[("Checking the model", 1.0)]))
+    Ok(job.stages(&[(Stage::CheckingTheModel, 1.0)]))
 }
 
 /// A reader that stops when its job is cancelled: hashing 3.4 GB takes a while.
@@ -325,7 +325,7 @@ fn run_model(session: &Session, command: &'static str, mask: u32, prompt: Prompt
             Ok(Selected { mask, component, loaded })
         }))
     });
-    Ok(job.stages(&[("Loading the AI model", 0.6), ("Reading the image", 0.35), ("Selecting", 0.05)]))
+    Ok(job.stages(&[(Stage::LoadingTheAIModel, 0.6), (Stage::ReadingTheImage, 0.35), (Stage::Selecting, 0.05)]))
 }
 
 /// What the model is asked.

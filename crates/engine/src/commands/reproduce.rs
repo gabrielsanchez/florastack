@@ -300,7 +300,7 @@ fn reproduce(_: &Session, p: ReproduceParams) -> Result<crate::jobs::JobPlan<Rep
         }
         publication.publish(ctx, p.overwrite)?;
         Ok(crate::jobs::commit(move |_| Ok(Reproduced { result })))
-    }).stages(&[("Reproducing export", 1.0)]))
+    }).stages(&[(crate::jobs::Stage::ReproducingExport, 1.0)]))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

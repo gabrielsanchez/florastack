@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::batch::{self, BatchResult, Method, call, children, io_error, unavailable};
 use super::queue::{CaptureState, Captured, Journal, Kind, LEDGER, Request, Stamp, Taken, Workspace};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobContext, JobPlan, Lane, commit};
+use crate::jobs::{JobContext, JobPlan, Lane, Stage, commit};
 use crate::registry::{CommandSpec, Effects, Meta, Params};
 use crate::session::Session;
 
@@ -227,7 +227,7 @@ fn run(session: &Session, p: WatchParams) -> Result<JobPlan<BatchResult>, Comman
         let result = ingest(ctx, p, compute, tiling, None)?;
         Ok(commit(move |_| Ok(result)))
     })
-    .stages(&[("Capturing frames and updating preview", 1.0)]))
+    .stages(&[(Stage::CapturingFramesAndUpdatingPreview, 1.0)]))
 }
 
 /// Managed capture supplies explicit completion and waits for this initialization barrier before shooting.

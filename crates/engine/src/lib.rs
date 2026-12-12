@@ -52,7 +52,7 @@ pub use florastack_capture as capture;
 #[cfg(not(target_arch = "wasm32"))]
 pub use jobs::ThreadExecutor;
 pub use jobs::{
-    Clock, Executor, InlineExecutor, JobContext, JobId, JobInfo, JobPlan, JobState, Lane, LivePreview, ManualClock, Progress, Waker, commit,
+    Clock, Executor, InlineExecutor, JobContext, JobId, JobInfo, JobPlan, JobState, Lane, LivePreview, ManualClock, Progress, Stage, Waker, commit,
 };
 pub use jobs::{LaneExecutor, SystemClock};
 pub use registry::{CommandInfo, CommandSpec, Effects, Kind, Meta, NoParams, Params, Registry, RegistryBuilder, RegistryError, Requires};

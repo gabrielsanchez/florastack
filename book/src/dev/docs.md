@@ -10,7 +10,7 @@ Markdown, without mdBook-only syntax.
 ```sh
 cargo xtask book                       # build it into target/book/ and check every link
 cargo xtask book --online              # check links to other sites too
-cargo xtask book --update-reference    # write the engine-command reference again
+cargo xtask book --update-reference    # write the engine-command reference, and the translators' list, again
 ```
 
 `cargo xtask book` builds the book with mdBook, then checks with [lychee](https://lychee.cli.rs) every link in it and

@@ -4,7 +4,7 @@ use super::{Exported, FileWritten, RunParams, extra_spec, file_name, merged, tem
 use crate::commands::output::{Pixels, Publication, frame_metadata};
 use crate::commands::{annotation, display, reproduce, scientific};
 use crate::error::CommandError;
-use crate::jobs::{JobPlan, commit};
+use crate::jobs::{JobPlan, Stage, commit};
 use crate::retouch::SourceLoader;
 use crate::session::Session;
 use florastack_codecs::{BitDepth, OutputMetadata, OutputProfile, OutputSpec};
@@ -210,7 +210,7 @@ pub(super) fn run(session: &Session, p: RunParams) -> Result<JobPlan<Exported>, 
         let exported = Exported { files: written, warnings };
         Ok(commit(move |_: &mut Session| Ok(exported)))
     });
-    Ok(job.stages(&[("Preparing and publishing files", 1.0)]))
+    Ok(job.stages(&[(Stage::PreparingAndPublishingFiles, 1.0)]))
 }
 
 fn alignment_csv(project: &Project, frames: &[FrameId], direct: &[FrameId]) -> Result<Vec<u8>, CommandError> {

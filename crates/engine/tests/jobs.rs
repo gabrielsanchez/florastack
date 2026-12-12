@@ -204,7 +204,7 @@ fn progress_reaches_the_events() {
     assert!(progress.len() >= 5, "{progress:?}");
     assert!(progress.windows(2).all(|w| w[0].0 <= w[1].0), "the fraction never goes back: {progress:?}");
     let last = progress.last().unwrap();
-    assert_eq!((last.0, last.1.as_deref(), last.2), (1.0, Some("Waiting"), JobState::Done));
+    assert_eq!((last.0, last.1.as_deref(), last.2), (1.0, Some("Reading"), JobState::Done));
     let json = serde_json::to_value(engine.job(job).unwrap()).unwrap();
     assert_eq!(json["progress"]["stages"], 1);
     assert_eq!(json["result"], json!({ "steps": 4 }));

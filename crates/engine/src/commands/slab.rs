@@ -58,7 +58,7 @@ use super::stack::{
 };
 use super::{MAX_ITEMS, Quiet, check_name};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::project::{develop_record, read_image, stack_settings};
 use crate::registry::{CommandSpec, Meta, Params};
 use crate::session::Session;
@@ -633,7 +633,7 @@ fn slabbed(session: &Session, p: SlabbedParams) -> Result<JobPlan<SlabbedSummary
             })
         }))
     });
-    Ok(job.stages(&[("Stacking slabs", 0.85), ("Stacking the slabs", 0.13), ("Finishing", 0.02)]).locks(locks()))
+    Ok(job.stages(&[(Stage::StackingSlabs, 0.85), (Stage::StackingTheSlabs, 0.13), (Stage::Finishing, 0.02)]).locks(locks()))
 }
 
 #[cfg(test)]

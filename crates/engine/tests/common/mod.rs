@@ -293,7 +293,7 @@ fn gated(session: &Session, p: GateParams, gate: Gate) -> Result<JobPlan<GateRes
             Ok(GateResult { steps })
         }))
     });
-    Ok(plan.stages(&[("Waiting", 1.0)]).locks(locks))
+    Ok(plan.stages(&[(florastack_engine::Stage::Reading, 1.0)]).locks(locks))
 }
 
 /// A stroke for a retouch layer.

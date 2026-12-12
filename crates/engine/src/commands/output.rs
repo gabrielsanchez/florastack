@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{absolute, check_name, check_path, display};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::project::extended_map;
 use crate::registry::{CommandSpec, Effects, Meta, NoParams, Params, Requires};
 use crate::session::Session;
@@ -263,7 +263,7 @@ fn render(session: &Session, p: OutputParams) -> Result<JobPlan<Rendered>, Comma
             Ok(rendered)
         }))
     });
-    Ok(job.stages(&[("Rendering", 1.0)]))
+    Ok(job.stages(&[(Stage::Rendering, 1.0)]))
 }
 
 fn find(session: &Session, output: OutputId) -> Result<&florastack_project::Output, CommandError> {
@@ -698,5 +698,5 @@ fn save(session: &Session, p: SaveParams) -> Result<JobPlan<Written>, CommandErr
         let written = Written { path: display(&path), sidecar: display(&sidecar_path), bytes: staged.bytes, warnings };
         Ok(commit(move |_: &mut Session| Ok(written)))
     });
-    Ok(plan.stages(&[("Reading", 0.2), ("Encoding", 0.7), ("Writing", 0.1)]))
+    Ok(plan.stages(&[(Stage::Reading, 0.2), (Stage::Encoding, 0.7), (Stage::Writing, 0.1)]))
 }

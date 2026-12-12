@@ -7,10 +7,18 @@
 //! message the code doesn't use, and that every translation parses and has only messages the English file has.
 //! `book/src/dev/translating.md` says how to add a language.
 //!
-//! Commands' titles, summaries and help texts come from the engine's registry, in English; a translation can override
-//! them with the messages `command-<name>-title`, `command-<name>-summary` and `command-<name>-help`
-//! ([`command_title`], [`command_summary`], [`command_help`]), the name's dot written as a hyphen
-//! (`command-align-run-title`).
+//! What the engine says comes from it in English, for every client alike, and a translation overrides it here:
+//!
+//! - Commands' titles, summaries and help texts, with the messages `command-<name>-title`, `command-<name>-summary` and
+//!   `command-<name>-help` ([`command_title`], [`command_summary`], [`command_help`]), the name's dot written as a
+//!   hyphen (`command-align-run-title`). The undo steps have the titles of the commands that made them.
+//! - The stages of jobs, with `stage-<title>`, the title's words joined by hyphens ([`stage`]).
+//! - The built-in presets, with `built-in-<id>-name` and `built-in-<id>-description` ([`preset_text`]).
+//! - Errors, whose messages stay in English, with a sentence before them that says in the user's language what went
+//!   wrong, by the error's code: `error-<code>` ([`error_text`]).
+//!
+//! `locales/en-US/engine.ftl` lists all of these in English for translators. The app doesn't read it: a test writes it
+//! from the engine, and fails when it is out of date.
 
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
@@ -141,32 +149,33 @@ pub fn language() -> String {
     chosen().read().unwrap_or_else(PoisonError::into_inner).as_ref().map_or_else(|| LANGUAGES[0].tag.to_owned(), |(tag, _)| tag.clone())
 }
 
-/// Shows the UI in `tag` with the strings `text`, falling back on English; English alone for `en-US`.
-fn use_strings(tag: &str, text: &str) {
+/// Shows the UI in `tag` with the strings `text`, falling back on English; English alone for `en-US`. The app's own
+/// languages come through [`choose`]: this takes any, for tests.
+pub fn use_strings(tag: &str, text: &str) {
     let bundle = (tag != LANGUAGES[0].tag).then(|| (tag.to_owned(), Arc::new(bundle_of(tag, text))));
     *chosen().write().unwrap_or_else(PoisonError::into_inner) = bundle;
 }
 
 /// The message `key` with `args`: the chosen language's, or English, or the key itself when neither has it.
 fn format(key: &str, args: Option<&FluentArgs<'_>>) -> String {
-    let translated = chosen().read().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(_, b)| Arc::clone(b));
-    let bundles = translated.iter().map(|b| &**b).chain(std::iter::once(english()));
-    for bundle in bundles {
-        let Some(pattern) = bundle.get_message(key).and_then(|m| m.value()) else { continue };
-        let mut errors = Vec::new();
-        let text = bundle.format_pattern(pattern, args, &mut errors);
-        if !errors.is_empty() {
-            tracing::debug!("the string {key} has {} formatting errors", errors.len());
-        }
-        return text.into_owned();
-    }
-    key.to_owned()
+    translated(key, args).or_else(|| format_in(english(), key, args)).unwrap_or_else(|| key.to_owned())
 }
 
-/// Whether the chosen language or English has message `key`.
-fn has(key: &str) -> bool {
-    let translated = chosen().read().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(_, b)| Arc::clone(b));
-    translated.is_some_and(|b| b.has_message(key)) || english().has_message(key)
+/// The message `key` with `args` in the chosen language; `None` in English, and when the translation lacks it.
+fn translated(key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+    let bundle = chosen().read().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(_, b)| Arc::clone(b))?;
+    format_in(&bundle, key, args)
+}
+
+/// The message `key` with `args` in `bundle`, if it has one.
+fn format_in(bundle: &Bundle, key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+    let pattern = bundle.get_message(key)?.value()?;
+    let mut errors = Vec::new();
+    let text = bundle.format_pattern(pattern, args, &mut errors);
+    if !errors.is_empty() {
+        tracing::debug!("the string {key} has {} formatting errors", errors.len());
+    }
+    Some(text.into_owned())
 }
 
 /// The message `key`. See the module documentation.
@@ -183,10 +192,14 @@ pub fn tr_args(key: &str, args: &[(&str, FluentValue<'_>)]) -> String {
     format(key, Some(&fluent))
 }
 
-/// A command's message `kind` (`title`, `summary` or `help`) from the bundle, if a translation has one.
+/// The key of a command's message `kind` (`title`, `summary` or `help`).
+fn command_key(name: &str, kind: &str) -> String {
+    format!("command-{}-{kind}", name.replace('.', "-"))
+}
+
+/// A command's message `kind`, if the translation has one.
 fn command_text(name: &str, kind: &str) -> Option<String> {
-    let key = format!("command-{}-{kind}", name.replace('.', "-"));
-    has(&key).then(|| format(&key, None))
+    translated(&command_key(name, kind), None)
 }
 
 /// A command's title: the translation's, or the registry's English.
@@ -204,12 +217,125 @@ pub fn command_help(name: &str, registry: &str) -> String {
     command_text(name, "help").unwrap_or_else(|| registry.to_owned())
 }
 
+/// The key of a job's stage, by its English title.
+fn stage_key(title: &str) -> String {
+    format!("stage-{}", title.to_lowercase().replace(' ', "-"))
+}
+
+/// A job's stage: the translation's, or the engine's English `title`.
+pub fn stage(title: &str) -> String {
+    translated(&stage_key(title), None).unwrap_or_else(|| title.to_owned())
+}
+
+/// The key of the message `kind` (`name` or `description`) of the built-in preset `id`.
+fn preset_key(id: &str, kind: &str) -> String {
+    format!("built-in-{id}-{kind}")
+}
+
+/// The `kind` (`name` or `description`) of the built-in preset `id`: the translation's, or the engine's `english`.
+pub fn preset_text(id: &str, kind: &str, english: &str) -> String {
+    translated(&preset_key(id, kind), None).unwrap_or_else(|| english.to_owned())
+}
+
+/// The code of an image that can't be read for display, which isn't the engine's: no command reads it.
+pub const VIEW_ERROR: &str = "view";
+
+/// The key of the sentence that introduces an error, by its code (`notFound`: `error-not-found`).
+fn error_key(code: &str) -> String {
+    code.chars().fold("error-".to_owned(), |mut key, c| {
+        if c.is_ascii_uppercase() {
+            key.push('-');
+        }
+        key.push(c.to_ascii_lowercase());
+        key
+    })
+}
+
+/// An error's `message`, after a sentence in the user's language that says what kind of error it is and which command,
+/// titled `command`, it stopped. In English, the message alone, which says as much itself.
+pub fn error_text(code: &str, command: &str, message: &str) -> String {
+    let mut args = FluentArgs::new();
+    args.set("command", command.to_owned());
+    match translated(&error_key(code), Some(&args)) {
+        Some(sentence) => format!("{sentence} {message}"),
+        None => message.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::fmt::Write as _;
     use std::path::Path;
 
+    use florastack_engine::{CommandError, Registry, Stage, model::Preset};
+
     use super::*;
+
+    /// The sentences that introduce errors, by their codes. They are shown in other languages only.
+    const ERRORS: [(&str, &str); 17] = [
+        ("unknownCommand", "{ $command } isn't a command."),
+        ("params", "{ $command } can't work with these settings."),
+        ("unavailable", "{ $command } can't run now."),
+        ("conflict", "{ $command } has to wait for a job that is running."),
+        ("notFound", "{ $command } needs something that isn't there."),
+        ("forbidden", "{ $command } isn't allowed on this connection."),
+        ("cancelled", "{ $command } was cancelled."),
+        ("project", "The project couldn't be read, changed or saved."),
+        ("frame", "A frame can't be used."),
+        ("codec", "An image file couldn't be read or written."),
+        ("raw", "A RAW file couldn't be read."),
+        ("align", "The frames couldn't be aligned."),
+        ("stack", "The frames couldn't be stacked."),
+        ("retouch", "The strokes couldn't be painted."),
+        ("adjust", "The adjustments couldn't be applied."),
+        ("internal", "{ $command } failed because of a mistake in the program."),
+        (VIEW_ERROR, "The image can't be shown."),
+    ];
+
+    /// Every text of the engine's that a translation can override, with its key and its English as Fluent writes it,
+    /// in groups with a heading each. (Commands' help texts can be too; the plan leaves them in English.)
+    fn engine_texts() -> Vec<(&'static str, Vec<(String, String)>)> {
+        // On one line, with the braces that Fluent would read as a placeholder quoted.
+        let literal = |text: &str| {
+            text.split_whitespace().collect::<Vec<_>>().join(" ").chars().fold(String::new(), |mut line, c| {
+                if matches!(c, '{' | '}') {
+                    line.extend(["{\"", c.to_string().as_str(), "\"}"]);
+                } else {
+                    line.push(c);
+                }
+                line
+            })
+        };
+        let registry = Registry::standard();
+        let commands = registry.list();
+        let presets = florastack_engine::commands::preset::BUILT_IN;
+        vec![
+            (
+                "Commands: the titles the menus' undo, the jobs and the command palette show, and the palette's summaries",
+                commands
+                    .iter()
+                    .flat_map(|c| [(command_key(c.name, "title"), literal(c.title)), (command_key(c.name, "summary"), literal(c.summary))])
+                    .collect(),
+            ),
+            ("The stages of jobs, beside their progress", Stage::ALL.iter().map(|s| (stage_key(s.title()), literal(s.title()))).collect()),
+            (
+                "The built-in presets",
+                presets
+                    .iter()
+                    .flat_map(|(id, text)| {
+                        let preset = Preset::parse(text).unwrap();
+                        [("name", preset.name), ("description", preset.description)]
+                            .map(|(kind, english)| (preset_key(id, kind), literal(&english.unwrap())))
+                    })
+                    .collect(),
+            ),
+            (
+                "What introduces an error, before its details in English; $command is the title of the command it stopped",
+                ERRORS.iter().map(|(code, english)| (error_key(code), (*english).to_owned())).collect(),
+            ),
+        ]
+    }
 
     /// The source files' text, but this one's (whose tests name keys that don't exist).
     fn sources() -> Vec<String> {
@@ -305,6 +431,12 @@ mod tests {
     #[test]
     fn every_translation_parses_and_has_only_the_english_messages() {
         let english = defined_keys();
+        let engine: BTreeSet<String> = engine_texts()
+            .into_iter()
+            .flat_map(|(_, texts)| texts)
+            .map(|(key, _)| key)
+            .chain(Registry::standard().list().iter().map(|c| command_key(c.name, "help")))
+            .collect();
         assert!(!LANGUAGES[0].beta, "English is what the others are checked against");
         for Language { tag, name, strings: text, .. } in LANGUAGES {
             assert!(tag.parse::<LanguageIdentifier>().is_ok(), "{tag} isn't a language tag");
@@ -315,19 +447,71 @@ mod tests {
                 .filter(|l| l.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
                 .filter_map(|l| l.split_once('=').map(|(id, _)| id.trim().to_owned()))
                 .collect();
-            let extra: Vec<&String> = keys.iter().filter(|k| !english.contains(*k) && !k.starts_with("command-")).collect();
+            let extra: Vec<&String> = keys.iter().filter(|k| !english.contains(*k) && !engine.contains(*k)).collect();
             assert!(extra.is_empty(), "{tag} has messages English doesn't: {extra:?}");
+        }
+    }
+
+    #[test]
+    fn every_error_code_has_a_sentence() {
+        let codes: BTreeSet<&str> = ERRORS.iter().map(|(code, _)| *code).collect();
+        assert_eq!(codes, CommandError::CODES.into_iter().chain([VIEW_ERROR]).collect());
+    }
+
+    /// `locales/en-US/engine.ftl`, which `cargo xtask book --update-reference` writes by running this test with
+    /// `FLORASTACK_UPDATE_REFERENCE` set.
+    #[test]
+    fn the_engine_s_texts_are_listed_for_translators() {
+        let mut text = "# What the engine says, in English: the messages a translation adds to its florastack.ftl to say it in its language.\n\
+             # The app doesn't read this file. Generated from the engine by a test of apps/florastack/src/i18n.rs: don't edit it,\n\
+             # run `cargo xtask book --update-reference`.\n"
+            .to_owned();
+        for (heading, texts) in engine_texts() {
+            write!(text, "\n## {heading}\n\n").unwrap();
+            for (key, english) in texts {
+                writeln!(text, "{key} = {english}").unwrap();
+            }
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales/en-US/engine.ftl");
+        if std::env::var_os("FLORASTACK_UPDATE_REFERENCE").is_some() {
+            std::fs::write(&path, &text).unwrap();
+        }
+        let committed = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+        assert!(committed == text, "{} is out of date: run `cargo xtask book --update-reference` and commit it", path.display());
+
+        // What a translator starts from gives the engine's own words back.
+        let bundle = bundle_of("en-GB", &text);
+        let shown = |key: &str| format_in(&bundle, key, None).unwrap_or_else(|| panic!("{key} is missing"));
+        for command in Registry::standard().list() {
+            assert_eq!(shown(&command_key(command.name, "title")), command.title);
+            assert_eq!(shown(&command_key(command.name, "summary")), command.summary.split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+        for stage in Stage::ALL {
+            assert_eq!(shown(&stage_key(stage.title())), stage.title());
         }
     }
 
     #[test]
     fn a_language_takes_effect_at_once_and_falls_back_on_english() {
         // A translation of one message and one command's title, which no other test reads: tests run side by side.
-        use_strings("de-DE", "test-only-greeting = Hallo { $name }\ncommand-test-only-title = Nur ein Test\n");
+        use_strings(
+            "de-DE",
+            "test-only-greeting = Hallo { $name }\ncommand-test-only-title = Nur ein Test\nstage-only-testing = Nur Test\n\
+             built-in-test-only-name = Prüfung\nerror-test-only = „{ $command }“ geht nicht.\n",
+        );
         assert_eq!(language(), "de-DE");
         assert_eq!(tr_args("test-only-greeting", &[("name", FluentValue::from("Welt"))]), "Hallo Welt");
         assert_eq!(command_title("test.only", "Only a test"), "Nur ein Test");
         assert_eq!(command_summary("test.only", "Tests."), "Tests.", "English where it has none");
+        assert_eq!(stage("Only testing"), "Nur Test");
+        assert_eq!(stage("Aligning frames"), "Aligning frames");
+        assert_eq!(preset_text("test-only", "name", "Test"), "Prüfung");
+        assert_eq!(preset_text("test-only", "description", "Tests."), "Tests.");
+        assert_eq!(
+            error_text("testOnly", "Nur ein Test", "`test.only` can't run now: no"),
+            "„Nur ein Test“ geht nicht. `test.only` can't run now: no"
+        );
+        assert_eq!(error_text("stack", "Stack", "no frames"), "no frames", "the message alone without a sentence for its code");
         assert_eq!(tr("action-undo"), english_of("action-undo"), "English for a message it lacks");
         choose(Some("xx-XX"));
         assert_eq!(language(), "en-US", "a language the app doesn't have leaves the system's, which tests don't read");

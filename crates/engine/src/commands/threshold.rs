@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use super::stack::{Chosen, DepthOverrides, StackPlan, Units};
 use crate::error::{CommandError, Invalid};
-use crate::jobs::{JobPlan, Lane, commit};
+use crate::jobs::{JobPlan, Lane, Stage, commit};
 use crate::project::{stack_settings, write_image_in};
 use crate::registry::{CommandSpec, Meta, Params, Requires};
 use crate::session::Session;
@@ -135,7 +135,7 @@ fn threshold(session: &Session, p: ThresholdParams) -> Result<JobPlan<Shown>, Co
             Ok(shown)
         }))
     });
-    Ok(job.stages(&[("Measuring focus", 0.5), ("Compositing", 0.45), ("Showing the threshold", 0.05)]))
+    Ok(job.stages(&[(Stage::MeasuringFocus, 0.5), (Stage::Compositing, 0.45), (Stage::ShowingTheThreshold, 0.05)]))
 }
 
 /// The picture of `level` over `stats`: `colors` (the depth-map composite, sRGB 8-bit RGB), or without them, or when
